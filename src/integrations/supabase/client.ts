@@ -5,18 +5,23 @@ import { brokeredPreviewStorage } from './previewAuthStorage';
 const DEFAULT_SUPABASE_URL = "https://czypeiuywtchqfsnsbem.supabase.co";
 const DEFAULT_SUPABASE_KEY = "sb_publishable_KY8NElnPtYVyB7GRib-Miw_sWyVYQn0";
 
+/** Asegura que la URL siempre use HTTPS para evitar errores de Mixed Content */
+function ensureHttps(url: string): string {
+  return url.replace(/^http:\/\//i, 'https://');
+}
+
 function getSupabaseUrl(): string {
   // 1. Variable de entorno configurada en build/Vercel/.env
   const envUrl = import.meta.env.VITE_SUPABASE_URL;
   if (envUrl && envUrl.trim() && !envUrl.includes("cfochenzkgjahdphgwqp") && !envUrl.includes("enedqugagdewrnmexayz")) {
-    return envUrl.trim();
+    return ensureHttps(envUrl.trim());
   }
 
   // 2. LocalStorage si se configuró manualmente
   if (typeof window !== 'undefined') {
     const custom = localStorage.getItem('custom_supabase_url');
     if (custom && custom.trim() && !custom.includes("cfochenzkgjahdphgwqp") && !custom.includes("enedqugagdewrnmexayz")) {
-      return custom.trim();
+      return ensureHttps(custom.trim());
     }
   }
 
