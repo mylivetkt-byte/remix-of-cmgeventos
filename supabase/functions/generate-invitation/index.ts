@@ -8,11 +8,13 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
+type RGB = [number, number, number];
+
 function rr(doc: any, x: number, y: number, w: number, h: number, r: number, style: string) {
   doc.roundedRect(x, y, w, h, r, r, style);
 }
 
-function hexToRgb(hex: string | null | undefined, defaultRgb: [number, number, number]): [number, number, number] {
+function hexToRgb(hex: string | null | undefined, defaultRgb: RGB): RGB {
   if (!hex) return defaultRgb;
   let clean = hex.replace("#", "").trim();
   if (clean.length === 3) {
@@ -24,17 +26,12 @@ function hexToRgb(hex: string | null | undefined, defaultRgb: [number, number, n
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-// Icono de iglesia vectorial (dorado) — techo triangular, cuerpo y cruz
-function drawChurchIcon(doc: any, cx: number, cy: number, s: number, rgb: [number, number, number]) {
-  doc.setFillColor(...rgb);
-  // Cuerpo
-  doc.rect(cx - s * 0.28, cy - s * 0.05, s * 0.56, s * 0.45, "F");
-  // Techo (triángulo)
-  doc.triangle(cx - s * 0.34, cy - s * 0.05, cx, cy - s * 0.38, cx + s * 0.34, cy - s * 0.05, "F");
-  // Cruz en el campanario
-  doc.rect(cx - s * 0.035, cy - s * 0.62, s * 0.07, s * 0.24, "F");
-  doc.rect(cx - s * 0.10, cy - s * 0.55, s * 0.20, s * 0.06, "F");
-  // Puerta (hueco con color de fondo se simula con semicírculo blanco del header → usar color primario)
+function mixRgb(a: RGB, b: RGB, ratioB: number): RGB {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * ratioB),
+    Math.round(a[1] + (b[1] - a[1]) * ratioB),
+    Math.round(a[2] + (b[2] - a[2]) * ratioB),
+  ];
 }
 
 Deno.serve(async (req) => {
@@ -206,19 +203,29 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
       if (cdpRow?.nombre) cdpName = cdpRow.nombre;
     }
 
-    // ── Colores Dinámicos ───────────────────────────────────────────
-    const GREEN  = hexToRgb(primaryHex, [11, 74, 52]);
-    const GOLD   = hexToRgb(secondaryHex, [212, 175, 55]);
-    const WHITE  = [255, 255, 255] as [number, number, number];
-    const INK    = [38, 38, 38] as [number, number, number];
-    const GRAY   = [110, 110, 110] as [number, number, number];
-    const LINE   = [210, 210, 210] as [number, number, number];
+    // ── Colores Dinámicos Translúcidos por RED ─────────────────────
+    const WHITE: RGB = [255, 255, 255];
+    const BLACK: RGB = [15, 23, 42];
+    const ACCENT = hexToRgb(primaryHex, [13, 148, 136]);
+    const DEEP_ACCENT = mixRgb(ACCENT, BLACK, 0.25);
+    const PAGE_BG = mixRgb(ACCENT, WHITE, 0.94);
+    const CARD_BORDER = mixRgb(ACCENT, WHITE, 0.68);
+    const BANNER_TOP = mixRgb(ACCENT, WHITE, 0.74);
+    const PILL_BG = mixRgb(ACCENT, WHITE, 0.84);
+    const PILL_BORDER = mixRgb(ACCENT, WHITE, 0.56);
+    const GRID_BG = mixRgb(ACCENT, WHITE, 0.94);
+    const GRID_BORDER = mixRgb(ACCENT, WHITE, 0.76);
+    const QR_PILL_BG = mixRgb(ACCENT, WHITE, 0.89);
+    const QR_PILL_BORDER = mixRgb(ACCENT, WHITE, 0.66);
+    const TEXT_DARK: RGB = [15, 23, 42];
+    const TEXT_MUTED: RGB = [100, 116, 139];
+    const TEXT_BODY: RGB = [51, 65, 85];
 
     // ── QR Code ──────────────────────────────────────────────────────
     const qrDataUrl = await QRCode.toDataURL(registrationId, {
       width: 500,
       margin: 1,
-      color: { dark: "#1a1a1a", light: "#ffffff" },
+      color: { dark: "#0F172A", light: "#ffffff" },
     });
 
     // ── Cargar imagen del evento (si existe) ────────────────────────
@@ -236,238 +243,234 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     }
 
     // ══════════════════════════════════════════════════════════════
-    // TICKET VERTICAL ESTILO PASE VIP (A5)
+    // BOLETA DIGITAL PDF (A5 — Diseño limpio con tonos translúcidos por RED)
     // ══════════════════════════════════════════════════════════════
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
     const W = doc.internal.pageSize.getWidth();   // 148
     const H = doc.internal.pageSize.getHeight();  // 210
     const CX = W / 2;
 
-    // Fondo gris muy claro de la página
-    doc.setFillColor(244, 245, 244);
+    doc.setFillColor(...PAGE_BG);
     doc.rect(0, 0, W, H, "F");
 
-    // ── Tarjeta del ticket ─────────────────────────────────────────
-    const TX = 14, TY = 12, TW = W - 28, TH = H - 24; // 120 x 186
+    const TX = 14, TY = 10, TW = W - 28, TH = H - 20; // 120 x 190
     doc.setFillColor(...WHITE);
-    rr(doc, TX, TY, TW, TH, 8, "F");
-    doc.setDrawColor(...GOLD);
-    doc.setLineWidth(0.5);
-    rr(doc, TX, TY, TW, TH, 8, "S");
+    rr(doc, TX, TY, TW, TH, 7, "F");
 
-    // ── Calcular altura dinámica de la cabecera ──────────────────
+    // ── CABECERA CON DEGRADADO DESVANECIENTE Y BANNER SUAVE ─────────
+    const PAD = 8;
+    const innerX = TX + PAD;
+    const innerW = TW - PAD * 2;
+
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(14);
-    const titleLines = doc.splitTextToSize(eventName.toUpperCase(), TW - 16);
-    const titleBlockH = (titleLines.length - 1) * 5.5 + 5;
-    const imgBlockH = eventImgBytes ? 24 : 16;
-    const dateBlockH = eventDate ? 9 : 2;
-    const headerH = 24 + titleBlockH + imgBlockH + dateBlockH + 5;
+    doc.setFontSize(13);
+    const titleLines = doc.splitTextToSize(eventName.toUpperCase(), innerW).slice(0, 2);
+    const dateLineText = eventDate
+      ? `${eventDate.charAt(0).toUpperCase() + eventDate.slice(1)}${eventTime ? " • " + eventTime : ""}`
+      : "Evento CMG";
+    const placeLineText = eventPlace ? doc.splitTextToSize(`Lugar: ${eventPlace}`, innerW)[0] : "";
 
-    // ── Cabecera verde (esquinas superiores redondeadas) ─────────
-    doc.setFillColor(...GREEN);
-    rr(doc, TX, TY, TW, headerH, 8, "F");
-    doc.rect(TX, TY + headerH / 2, TW, headerH / 2, "F"); // cuadrar esquinas inferiores
+    const headerH = 38 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
 
-    // Brillo decorativo sutil
-    doc.setFillColor(255, 255, 255);
-    doc.setGState(new (doc as any).GState({ opacity: 0.06 }));
-    doc.circle(TX + 18, TY + 8, 16, "F");
-    doc.circle(TX + TW - 18, TY + headerH - 6, 20, "F");
-    doc.setGState(new (doc as any).GState({ opacity: 1 }));
+    doc.setFillColor(...BANNER_TOP);
+    rr(doc, TX, TY, TW, headerH, 7, "F");
+    doc.rect(TX, TY + headerH - 8, TW, 8, "F");
 
-    // Badge dorado más grande: RED Ministerial (si existe) o ENTRADA OFICIAL • PASE VIP
-    const badgeW = 78, badgeH = 9;
-    doc.setFillColor(...GOLD);
-    rr(doc, CX - badgeW / 2, TY + 6, badgeW, badgeH, 4.5, "F");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.setTextColor(...GREEN);
-    const headerBadgeLabel = redName ? `RED ${redName.toUpperCase()}  •  PASE OFICIAL` : "ENTRADA OFICIAL  •  PASE VIP";
-    doc.text(doc.splitTextToSize(headerBadgeLabel, badgeW - 6)[0], CX, TY + 12.1, { align: "center" });
-
-    // Nombre del evento en dorado (más arriba, centrado, ancho completo)
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(14);
-    doc.setTextColor(...GOLD);
-    const titleY = TY + 24;
-    doc.text(titleLines, CX, titleY, { align: "center" });
-    let headerCurY = titleY + titleBlockH;
-
-    // Imagen del evento centrada debajo del título, en marco dorado
     if (eventImgBytes) {
-      const imgSize = 24;
-      const imgX = CX - imgSize / 2;
-      const imgY = headerCurY;
-      doc.setFillColor(...GOLD);
-      rr(doc, imgX - 1.5, imgY - 1.5, imgSize + 3, imgSize + 3, 4, "F");
-      doc.setFillColor(...WHITE);
-      rr(doc, imgX - 0.5, imgY - 0.5, imgSize + 1, imgSize + 1, 3.5, "F");
-      doc.addImage(eventImgBytes, eventImgFmt, imgX, imgY, imgSize, imgSize);
-      headerCurY += imgSize + 1;
-    } else {
-      drawChurchIcon(doc, CX, headerCurY + 8, 16, GOLD);
-      headerCurY += 16;
+      try {
+        doc.setGState(new (doc as any).GState({ opacity: 0.20 }));
+        doc.addImage(eventImgBytes, eventImgFmt, TX + 2, TY + 2, TW - 4, Math.min(34, headerH - 6));
+        doc.setGState(new (doc as any).GState({ opacity: 1 }));
+      } catch (_) {}
     }
 
-    // Fecha del evento en la cabecera (blanco)
-    if (eventDate) {
-      const dateStr = eventDate.charAt(0).toUpperCase() + eventDate.slice(1);
-      const full = eventTime ? `${dateStr} • ${eventTime}` : dateStr;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.5);
-      doc.setTextColor(...WHITE);
-      doc.text(doc.splitTextToSize(full, TW - 20), CX, headerCurY + 7, { align: "center" });
+    const fadeSteps = 22;
+    const fadeStartY = TY + 8;
+    const fadeH = headerH - 8;
+    for (let s = 0; s < fadeSteps; s++) {
+      const ratio = s / (fadeSteps - 1);
+      const stepColor = mixRgb(BANNER_TOP, WHITE, ratio);
+      const sy = fadeStartY + (fadeH * s) / fadeSteps;
+      const sh = fadeH / fadeSteps + 0.35;
+      try {
+        doc.setGState(new (doc as any).GState({ opacity: 0.45 + ratio * 0.55 }));
+      } catch (_) {}
+      doc.setFillColor(...stepColor);
+      doc.rect(TX + 0.4, sy, TW - 0.8, sh, "F");
+    }
+    try {
+      doc.setGState(new (doc as any).GState({ opacity: 1 }));
+    } catch (_) {}
+
+    // Dos badges translúcidos estilo Boleta
+    let cursorY = TY + 16;
+    const pill1Text = redName ? `RED ${redName.toUpperCase()}` : "ENTRADA GENERAL";
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    const pill1W = Math.min(innerW * 0.58, Math.max(26, doc.getTextWidth(pill1Text) + 9));
+    doc.setFillColor(...PILL_BG);
+    doc.setDrawColor(...PILL_BORDER);
+    doc.setLineWidth(0.35);
+    rr(doc, innerX, cursorY, pill1W, 6.2, 3.1, "FD");
+    doc.setTextColor(...DEEP_ACCENT);
+    doc.text(doc.splitTextToSize(pill1Text, pill1W - 5)[0], innerX + pill1W / 2, cursorY + 4.3, { align: "center" });
+
+    const pill2Text = cdpName ? cdpName : "PASE OFICIAL";
+    const pill2MaxW = innerW - pill1W - 3;
+    if (pill2MaxW >= 22) {
+      const pill2W = Math.min(pill2MaxW, Math.max(24, doc.getTextWidth(pill2Text) + 8));
+      const pill2X = innerX + pill1W + 3;
+      doc.setFillColor(241, 245, 249);
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.3);
+      rr(doc, pill2X, cursorY, pill2W, 6.2, 3.1, "FD");
+      doc.setTextColor(...TEXT_BODY);
+      doc.text(doc.splitTextToSize(pill2Text, pill2W - 4)[0], pill2X + pill2W / 2, cursorY + 4.3, { align: "center" });
     }
 
-    // Línea dorada al final de la cabecera
-    doc.setDrawColor(...GOLD);
-    doc.setLineWidth(0.7);
-    doc.line(TX + 30, TY + headerH - 3, TX + TW - 30, TY + headerH - 3);
+    cursorY += 12.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(...TEXT_DARK);
+    doc.text(titleLines, innerX, cursorY);
+    cursorY += titleLines.length * 5.2 + 0.5;
 
-    // ── Nombre del asistente (serif, verde, protagonista) ─────────
-    let curY = TY + headerH + 11;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text(doc.splitTextToSize(dateLineText, innerW)[0], innerX, cursorY);
+
+    if (placeLineText) {
+      cursorY += 4.2;
+      doc.setFontSize(7.3);
+      doc.text(placeLineText, innerX, cursorY);
+    }
+
+    // ── CUADRÍCULA 2x2 TRANSLÚCIDA ──────────────────────────────────
+    const gridY = TY + headerH + 2;
     const fullName = [reg.nombres, reg.apellidos]
       .map((s) => (s ? String(s).trim() : ""))
       .filter((s) => s.length > 0 && s.toLowerCase() !== "null" && s.toLowerCase() !== "undefined")
-      .join(" ")
-      .toUpperCase() || "ASISTENTE";
-    doc.setFont("times", "bold");
-    doc.setTextColor(...GREEN);
-    let fontSize = 24;
-    doc.setFontSize(fontSize);
-    let nameLines = doc.splitTextToSize(fullName, TW - 18);
-    while (nameLines.length > 2 && fontSize > 14) {
-      fontSize -= 2;
-      doc.setFontSize(fontSize);
-      nameLines = doc.splitTextToSize(fullName, TW - 18);
-    }
-    doc.text(nameLines, CX, curY, { align: "center" });
-    curY += nameLines.length * (fontSize * 0.4) + 5;
+      .join(" ") || "Asistente";
+    const colW = (innerW - 10) / 2;
 
-    // ── Lugar del evento (la fecha ya va en la cabecera) ─────────
-    if (eventPlace) {
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      doc.setTextColor(...INK);
-      const pLines = doc.splitTextToSize(eventPlace, TW - 16);
-      doc.text(pLines, CX, curY, { align: "center" });
-      curY += pLines.length * 4.4 + 4;
-    } else {
-      curY += 4;
-    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    const nameLines = doc.splitTextToSize(fullName, colW).slice(0, 2);
+    const redLabel = redName || "General";
+    const redLines = doc.splitTextToSize(redLabel, colW).slice(0, 2);
+    const row1H = Math.max(nameLines.length, redLines.length) * 3.9 + 5;
 
-    if (redName || cdpName) {
-      const tagText = [redName ? `RED: ${redName}` : "", cdpName ? `CDP: ${cdpName}` : ""].filter(Boolean).join("  •  ");
-      const tagW = Math.min(TW - 16, Math.max(52, tagText.length * 1.9 + 10));
-      doc.setFillColor(...GREEN);
-      rr(doc, CX - tagW / 2, curY, tagW, 6.5, 3.2, "F");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(6.8);
-      doc.setTextColor(...WHITE);
-      doc.text(doc.splitTextToSize(tagText, tagW - 6)[0], CX, curY + 4.4, { align: "center" });
-      curY += 9;
-    }
-
-    // ── Estado de pago (SOLO SI EL EVENTO ES DE PAGO) ─────────────
     const isPaidEvent = Boolean(evt?.es_de_pago && (Number(evt?.precio || 0) > 0));
+    let payText = "";
     if (isPaidEvent) {
       const payState = reg.estado_pago || "Pendiente";
-      let payText = "PAGO PENDIENTE";
-      let payBg: [number, number, number] = [254, 242, 242];
-      let payFg: [number, number, number] = [220, 38, 38];
-      if (payState === "Pagado Completo" || payState === "pagado") {
-        payText = "PAGO COMPLETO";
-        payBg = [236, 253, 245];
-        payFg = [5, 150, 105];
-      } else if (payState === "Abonado") {
+      if (payState === "Pagado Completo" || payState === "pagado") payText = "Pago completo";
+      else if (payState === "Abonado") {
         const pend = Number(reg.monto_pendiente || 0);
-        payText = `ABONO PARCIAL${pend > 0 ? " · SALDO: $" + pend.toLocaleString("es-CO") : ""}`;
-        payBg = [254, 243, 199];
-        payFg = [180, 100, 6];
-      } else if (payState === "Becado") {
-        payText = "ENTRADA BECADA";
-        payBg = [243, 232, 255];
-        payFg = [147, 51, 234];
-      }
-      curY += 1;
-      const payW = 60;
-      doc.setFillColor(...payBg);
-      rr(doc, CX - payW / 2, curY, payW, 6, 3, "F");
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(6.5);
-      doc.setTextColor(...payFg);
-      doc.text(payText, CX, curY + 4.2, { align: "center" });
-      curY += 9;
+        payText = `Abonado${pend > 0 ? ` · Saldo $${pend.toLocaleString("es-CO")}` : ""}`;
+      } else if (payState === "Becado") payText = "Becado";
+      else payText = "Pago pendiente";
     }
 
-    // ── Línea perforada con muescas laterales ─────────────────────
-    const stubY = curY + 4;
-    doc.setDrawColor(...LINE);
-    doc.setLineWidth(0.4);
-    doc.setLineDashPattern([2.5, 2.5], 0);
-    doc.line(TX + 8, stubY, TX + TW - 8, stubY);
-    doc.setLineDashPattern([], 0);
-    // Muescas del ticket (círculos del color del fondo de página)
-    doc.setFillColor(244, 245, 244);
-    doc.circle(TX, stubY, 4.5, "F");
-    doc.circle(TX + TW, stubY, 4.5, "F");
-    doc.setDrawColor(...GOLD);
-    doc.setLineWidth(0.5);
-    doc.circle(TX, stubY, 4.5, "S");
-    doc.circle(TX + TW, stubY, 4.5, "S");
+    const gridH = 5 + row1H + 12 + (payText ? 5 : 0);
+    doc.setFillColor(...GRID_BG);
+    doc.setDrawColor(...GRID_BORDER);
+    doc.setLineWidth(0.35);
+    rr(doc, innerX, gridY, innerW, gridH, 4, "FD");
 
-    // ── QR centrado con marco dorado + Badge ID debajo ───────────
-    const footerH = 14;
-    const footerY = TY + TH - footerH;
-    const badgeBoxW = 46, badgeBoxH = 12;
-    const stubSpaceTop = stubY + 5;
-    const stubSpaceBottom = footerY - 3;
-    const avail = stubSpaceBottom - stubSpaceTop;
-    // QR adaptativo: garantiza que quepan QR + badge ID + texto guía
-    let qrSize = Math.min(40, avail - 3 - badgeBoxH - 5);
-    qrSize = Math.max(28, qrSize);
-    const groupH = qrSize + 3 + badgeBoxH + 5;
-    const qrX = CX - qrSize / 2;
-    const qrY = stubSpaceTop + Math.max(0, (avail - groupH) / 2);
+    const col1X = innerX + 5;
+    const col2X = innerX + innerW / 2 + 2;
 
-    // Marco dorado del QR
-    doc.setFillColor(...GOLD);
-    rr(doc, qrX - 2.5, qrY - 2.5, qrSize + 5, qrSize + 5, 4, "F");
-    doc.setFillColor(...WHITE);
-    rr(doc, qrX - 1, qrY - 1, qrSize + 2, qrSize + 2, 3, "F");
-    doc.addImage(qrDataUrl, "PNG", qrX, qrY, qrSize, qrSize);
-
-    // Badge ID debajo del QR
-    const badgeX = CX - badgeBoxW / 2;
-    const badgeY = qrY + qrSize + 3;
-    doc.setDrawColor(...GOLD);
-    doc.setLineWidth(0.6);
-    doc.setFillColor(...WHITE);
-    rr(doc, badgeX, badgeY, badgeBoxW, badgeBoxH, 3, "FD");
+    const r1Y = gridY + 5;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(6);
-    doc.setTextColor(...GRAY);
-    doc.text("Ticket badge ID:", CX, badgeY + 4.8, { align: "center" });
+    doc.setFontSize(6.6);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text("Titular", col1X, r1Y);
+    doc.text("RED Ministerial", col2X, r1Y);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...TEXT_DARK);
+    doc.text(nameLines, col1X, r1Y + 4);
+    doc.setTextColor(...DEEP_ACCENT);
+    doc.text(redLines, col2X, r1Y + 4);
+
+    const r2Y = r1Y + row1H + 2;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.6);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text("Código Boleta", col1X, r2Y);
+    doc.text("Estado", col2X, r2Y);
+
     doc.setFont("courier", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(...INK);
-    doc.text(`#${registrationId.slice(0, 8).toUpperCase()}`, CX, badgeY + 10, { align: "center" });
+    doc.setFontSize(8);
+    doc.setTextColor(...TEXT_BODY);
+    doc.text(`CMG-${registrationId.slice(0, 8).toUpperCase()}`, col1X, r2Y + 4);
 
-    // Texto guía bajo el badge
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(6.5);
-    doc.setTextColor(...GRAY);
-    doc.text("Presenta este código QR al ingresar al evento", CX, badgeY + badgeBoxH + 4.5, { align: "center" });
-
-    // ── Pie verde (esquinas inferiores redondeadas) ───────────────
-    doc.setFillColor(...GREEN);
-    rr(doc, TX, footerY, TW, footerH, 8, "F");
-    doc.rect(TX, footerY, TW, footerH / 2, "F"); // cuadrar esquinas superiores
+    const statusColor: RGB = reg.asistio ? [2, 132, 199] : [5, 150, 105];
+    doc.setFillColor(...statusColor);
+    doc.circle(col2X + 1.2, r2Y + 3.1, 1, "F");
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
-    doc.setTextColor(...WHITE);
-    doc.text("Centro Mundial de Gloria  •  Doxa Eventos", CX, footerY + footerH / 2 + 2.5, { align: "center" });
+    doc.setTextColor(...statusColor);
+    doc.text(reg.asistio ? "Ingresó" : "Activa", col2X + 3.4, r2Y + 4);
+
+    if (payText) {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.8);
+      doc.setTextColor(...DEEP_ACCENT);
+      doc.text(payText, col1X, r2Y + 9);
+    }
+
+    // ── CAJA BLANCA DEL QR + PÍLDORA TRANSLÚCIDA ───────────────────
+    const footerH = 10;
+    const footerY = TY + TH - footerH;
+    const qrBoxY = gridY + gridH + 4.5;
+    const qrBoxH = Math.max(54, footerY - qrBoxY - 2);
+
+    doc.setFillColor(...WHITE);
+    doc.setDrawColor(...GRID_BORDER);
+    doc.setLineWidth(0.35);
+    rr(doc, innerX, qrBoxY, innerW, qrBoxH, 4.5, "FD");
+
+    const pillH = 6.2;
+    const qrSize = Math.min(46, qrBoxH - pillH - 15);
+    const qrX = CX - qrSize / 2;
+    const qrY = qrBoxY + Math.max(4, (qrBoxH - qrSize - pillH - 9) / 2);
+    doc.addImage(qrDataUrl, "PNG", qrX, qrY, qrSize, qrSize);
+
+    const qrPillY = qrY + qrSize + 3;
+    const qrPillLabel = redName ? `Pase identificado · RED ${redName}` : "Pase Digital Oficial";
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.8);
+    const qrPillW = Math.min(innerW - 10, Math.max(44, doc.getTextWidth(qrPillLabel) + 12));
+    const qrPillX = CX - qrPillW / 2;
+
+    doc.setFillColor(...QR_PILL_BG);
+    doc.setDrawColor(...QR_PILL_BORDER);
+    doc.setLineWidth(0.3);
+    rr(doc, qrPillX, qrPillY, qrPillW, pillH, 3.1, "FD");
+
+    doc.setFillColor(...ACCENT);
+    doc.circle(qrPillX + 4.2, qrPillY + pillH / 2, 1.1, "F");
+    doc.setTextColor(...DEEP_ACCENT);
+    doc.text(doc.splitTextToSize(qrPillLabel, qrPillW - 9)[0], qrPillX + 7, qrPillY + 4.2);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.4);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text("Presenta este código QR en la entrada del evento", CX, qrPillY + pillH + 4.4, { align: "center" });
+
+    // ── PIE DE TARJETA Y BORDE EXTERIOR SUAVE ──────────────────────
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.8);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text("Centro Mundial de Gloria  •  Doxa Eventos", CX, footerY + 5.5, { align: "center" });
+
+    doc.setDrawColor(...CARD_BORDER);
+    doc.setLineWidth(0.5);
+    rr(doc, TX, TY, TW, TH, 7, "S");
 
     // ── Guardar y Subir PDF ──────────────────────────────────────
     const pdfBytes = new Uint8Array(doc.output("arraybuffer"));

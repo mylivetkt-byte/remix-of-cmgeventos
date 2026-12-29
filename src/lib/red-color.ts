@@ -61,3 +61,16 @@ export function getSoftTintHex(hex: string, whiteRatio = 0.48): string {
   const toHex = (v: number) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0");
   return `#${toHex(mix(r))}${toHex(mix(g))}${toHex(mix(b))}`.toUpperCase();
 }
+
+/**
+ * Oscurece ligeramente un color para mantener alto contraste de texto sobre fondos claros translúcidos.
+ */
+export function getDeepTintHex(hex: string, blackRatio = 0.25): string {
+  const clean = (normalizeHexColor(hex) || "#0D9488").slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const mix = (c: number) => Math.round(c * (1 - blackRatio));
+  const toHex = (v: number) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0");
+  return `#${toHex(mix(r))}${toHex(mix(g))}${toHex(mix(b))}`.toUpperCase();
+}

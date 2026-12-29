@@ -1784,7 +1784,7 @@ const AdminDashboard = () => {
                 const redObj = (viewerReg as any).catalog_red;
                 const cdpObj = (viewerReg as any).catalog_cdp;
                 return (
-                  <div className="bg-[#0B0C14] p-4 sm:p-6 rounded-2xl">
+                  <div className="bg-slate-100 p-4 sm:p-6 rounded-2xl">
                     <DigitalTicketCard
                       ticket={{
                         registrationId: viewerReg.id,

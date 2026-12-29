@@ -161,22 +161,22 @@ const DownloadInvitation = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0B0C14] flex items-center justify-center">
-        <Loader2 className="h-9 w-9 animate-spin text-teal-400" />
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <Loader2 className="h-9 w-9 animate-spin text-teal-600" />
       </div>
     );
   }
 
   if (error || !ticket) {
     return (
-      <div className="min-h-screen bg-[#0B0C14] text-white flex flex-col items-center justify-center px-6 text-center space-y-4">
-        <AlertCircle className="h-12 w-12 text-red-400" />
+      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col items-center justify-center px-6 text-center space-y-4">
+        <AlertCircle className="h-12 w-12 text-red-500" />
         <h1 className="text-xl font-bold">{error || "Invitación no encontrada"}</h1>
-        <p className="text-sm text-slate-400 max-w-sm">
+        <p className="text-sm text-slate-500 max-w-sm">
           El enlace puede ser incorrecto o la boleta ya no está disponible.
         </p>
         <Link to="/">
-          <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800">
+          <Button variant="outline" className="border-slate-300 text-slate-700 hover:bg-slate-100">
             <ArrowLeft className="w-4 h-4 mr-2" /> Ir al inicio
           </Button>
         </Link>
@@ -185,12 +185,12 @@ const DownloadInvitation = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0C14] text-white py-8 px-4 flex flex-col items-center justify-center space-y-5 font-sans">
+    <div className="min-h-screen bg-slate-100/80 text-slate-900 py-8 px-4 flex flex-col items-center justify-center space-y-5 font-sans">
       <div className="text-center space-y-1">
-        <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-400">
+        <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-500">
           Doxa Eventos • Centro Mundial de Gloria
         </p>
-        <h1 className="text-lg font-extrabold text-white">Boleta Digital Oficial</h1>
+        <h1 className="text-lg font-extrabold text-slate-900">Boleta Digital Oficial</h1>
       </div>
 
       <DigitalTicketCard
@@ -199,7 +199,7 @@ const DownloadInvitation = () => {
         onGeneratePdf={handleGeneratePdf}
       />
 
-      <Link to="/" className="text-xs text-slate-400 hover:text-white transition-colors font-medium">
+      <Link to="/" className="text-xs text-slate-500 hover:text-slate-800 transition-colors font-medium">
         ← Volver al catálogo de eventos
       </Link>
     </div>

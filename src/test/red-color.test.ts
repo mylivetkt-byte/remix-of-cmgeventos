@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveRedColor, getContrastTextHex } from "@/lib/red-color";
+import { resolveRedColor, getContrastTextHex, getSoftTintHex, getDeepTintHex } from "@/lib/red-color";
 import { buildCatalogImportPreview, normalizeHexColor } from "@/lib/catalog-excel";
 
 describe("red-color & catalog_red color", () => {
@@ -22,6 +22,8 @@ describe("red-color & catalog_red color", () => {
   it("calcula texto de contraste adecuado sobre fondos claros y oscuros", () => {
     expect(getContrastTextHex("#1E3A8A")).toBe("#FFFFFF");
     expect(getContrastTextHex("#FDE047")).toBe("#0F172A");
+    expect(getSoftTintHex("#2563EB", 0.85)).toMatch(/^#[0-9A-F]{6}$/);
+    expect(getDeepTintHex("#2563EB", 0.25)).toMatch(/^#[0-9A-F]{6}$/);
   });
 
   it("normaliza colores hexadecimales e importa color en catalog_red", () => {
