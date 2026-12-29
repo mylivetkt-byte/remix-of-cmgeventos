@@ -25,6 +25,7 @@ import { WhatsAppContacts, StoredContact } from "@/components/admin/WhatsAppCont
 import { EventManager } from "@/components/admin/EventManager";
 import { EventDateFilterBar } from "@/components/admin/EventDateFilterBar";
 import { UserManager } from "@/components/admin/UserManager";
+import { DigitalTicketCard } from "@/components/ticket/DigitalTicketCard";
 import { AuditorioManager } from "@/components/admin/AuditorioManager";
 import { MantenimientoMigracionModal } from "@/components/admin/MantenimientoMigracionModal";
 import { PinAdminModal } from "@/components/admin/PinAdminModal";
@@ -108,6 +109,7 @@ const AdminDashboard = () => {
   // Estados para Visor de Pase / Invitación
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const [viewerReg, setViewerReg] = useState<any>(null);
+  const [viewerMode, setViewerMode] = useState<"digital" | "pdf">("digital");
   const [generatingSinglePdf, setGeneratingSinglePdf] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -237,10 +239,10 @@ const AdminDashboard = () => {
   const registrations = useQuery({
     queryKey: ["admin_registrations", search, filterEvent, filterEdition, targetEdition, dateFrom, dateTo, filterRed, filterCdp, filterPayment],
     queryFn: async () => {
-      const res = await executeWithEditionFallback(async (editionNum) => {
+    const res = await executeWithEditionFallback(async (editionNum) => {
         let q = supabase.from("registrations").select(`
           *, events(nombre), catalog_tipo_documento(nombre), catalog_estado_civil(nombre),
-          catalog_sexo(nombre), catalog_cdp(nombre), catalog_red(nombre)
+          catalog_sexo(nombre), catalog_cdp(nombre), catalog_red(nombre, color, orden)
         `).order("created_at", { ascending: false });
         if (search) q = q.or(`nombres.ilike.%${search}%,apellidos.ilike.%${search}%,numero_documento.ilike.%${search}%,correo.ilike.%${search}%`);
         if (filterEvent !== "all") q = q.eq("event_id", filterEvent);
@@ -251,6 +253,25 @@ const AdminDashboard = () => {
         if (filterPayment !== "all") q = q.eq("estado_pago", filterPayment);
         return await q;
       }, targetEdition);
+
+      if (res.error && res.error.message?.includes("color")) {
+        const legacyRes = await executeWithEditionFallback(async (editionNum) => {
+          let q = supabase.from("registrations").select(`
+            *, events(nombre), catalog_tipo_documento(nombre), catalog_estado_civil(nombre),
+            catalog_sexo(nombre), catalog_cdp(nombre), catalog_red(nombre, orden)
+          `).order("created_at", { ascending: false });
+          if (search) q = q.or(`nombres.ilike.%${search}%,apellidos.ilike.%${search}%,numero_documento.ilike.%${search}%,correo.ilike.%${search}%`);
+          if (filterEvent !== "all") q = q.eq("event_id", filterEvent);
+          if (editionNum !== null) q = q.eq("edicion_numero", editionNum);
+          q = applyDateRangeFilter(q, dateFrom, dateTo);
+          if (filterRed !== "all") q = q.eq("red_id", filterRed);
+          if (filterCdp !== "all") q = q.eq("cdp_id", filterCdp);
+          if (filterPayment !== "all") q = q.eq("estado_pago", filterPayment);
+          return await q;
+        }, targetEdition);
+        if (legacyRes.error) throw legacyRes.error;
+        return legacyRes.data || [];
+      }
 
       if (res.error) throw res.error;
       return res.data || [];
@@ -437,7 +458,7 @@ const AdminDashboard = () => {
         return;
       }
 
-      const downloadUrl = r.pdf_url || `${window.location.origin}/descargar/${r.id}`;
+      const downloadUrl = `${window.location.origin}/descargar/${r.id}`;
 
       // Obtener configuración del evento del registro o de event_config
       let eventData: any = null;
@@ -573,6 +594,7 @@ const AdminDashboard = () => {
   // Abrir visor de invitación
   const openInvitationViewer = (r: any) => {
     setViewerReg(r);
+    setViewerMode("digital");
     setIsViewerOpen(true);
     setCopiedLink(false);
   };
@@ -1730,8 +1752,68 @@ const AdminDashboard = () => {
             </div>
           </DialogHeader>
 
-          <div className="py-3">
-            {viewerReg?.pdf_url ? (
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setViewerMode("digital")}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors ${
+                viewerMode === "digital"
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              🎟️ Boleta Digital (Color RED)
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewerMode("pdf")}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition-colors ${
+                viewerMode === "pdf"
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              📄 PDF Oficial
+            </button>
+          </div>
+
+          <div className="py-3 max-h-[65vh] overflow-y-auto">
+            {viewerMode === "digital" && viewerReg ? (
+              (() => {
+                const evtObj = eventsList.data?.find((e) => e.id === viewerReg.event_id);
+                const redObj = (viewerReg as any).catalog_red;
+                const cdpObj = (viewerReg as any).catalog_cdp;
+                return (
+                  <div className="bg-[#0B0C14] p-4 sm:p-6 rounded-2xl">
+                    <DigitalTicketCard
+                      ticket={{
+                        registrationId: viewerReg.id,
+                        nombres: viewerReg.nombres,
+                        apellidos: viewerReg.apellidos,
+                        qrCode: viewerReg.qr_code || viewerReg.id,
+                        asistio: viewerReg.asistio,
+                        pdfUrl: viewerReg.pdf_url,
+                        estadoPago: viewerReg.estado_pago,
+                        eventName: evtObj?.nombre || (viewerReg as any).events?.nombre || "Evento CMG",
+                        eventFecha: evtObj?.fecha_evento || null,
+                        eventLugar: evtObj?.lugar_evento || null,
+                        eventBannerUrl: evtObj?.banner_url || evtObj?.logo_url || null,
+                        eventColor: evtObj?.color_primario || null,
+                        esDePago: evtObj?.es_de_pago || false,
+                        redNombre: redObj?.nombre || null,
+                        redColor: redObj?.color || null,
+                        redOrden: redObj?.orden ?? null,
+                        cdpNombre: cdpObj?.nombre || null,
+                      }}
+                      generatingPdf={generatingSinglePdf}
+                      onGeneratePdf={() => handleRegenerateSinglePdf(viewerReg.id)}
+                      showShareLinkButton={false}
+                      compact
+                    />
+                  </div>
+                );
+              })()
+            ) : viewerReg?.pdf_url ? (
               <div className="relative rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shadow-inner flex flex-col items-center justify-center">
                 <iframe
                   key={viewerReg.pdf_url}

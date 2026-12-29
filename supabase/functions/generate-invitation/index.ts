@@ -136,9 +136,11 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     let emailMessage = "Te invitamos cordialmente a este evento especial.";
 
     let evtFound = false;
+    let evt: any = null;
     if (reg.event_id) {
-      const { data: evt } = await supabase.from("events").select("*").eq("id", reg.event_id).maybeSingle();
-      if (evt) {
+      const { data: evtRow } = await supabase.from("events").select("*").eq("id", reg.event_id).maybeSingle();
+      if (evtRow) {
+        evt          = evtRow;
         evtFound     = true;
         eventName    = evt.nombre || "Evento CMG";
         eventPlace   = evt.lugar_evento || "";
@@ -167,6 +169,41 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
           eventTime = dt.timeStr;
         }
       }
+    }
+
+    // ── Obtener RED y CDP para colorear la boleta según la RED ──────
+    const RED_PALETTE = ["#2563EB", "#DB2777", "#059669", "#D97706", "#7C3AED", "#DC2626", "#0891B2", "#EA580C", "#4F46E5", "#16A34A"];
+    let redName = "";
+    let cdpName = "";
+
+    if (reg.red_id) {
+      const { data: redRow, error: redErr } = await supabase
+        .from("catalog_red")
+        .select("nombre, color, orden")
+        .eq("id", reg.red_id)
+        .maybeSingle();
+      let resolvedRed: any = redRow;
+      if (redErr && redErr.message?.includes("color")) {
+        const fb = await supabase.from("catalog_red").select("nombre, orden").eq("id", reg.red_id).maybeSingle();
+        resolvedRed = fb.data;
+      }
+      if (resolvedRed?.nombre) {
+        redName = resolvedRed.nombre;
+        if (resolvedRed.color) {
+          primaryHex = resolvedRed.color;
+        } else if (resolvedRed.orden && resolvedRed.orden > 0) {
+          primaryHex = RED_PALETTE[(resolvedRed.orden - 1) % RED_PALETTE.length];
+        } else {
+          let h = 0;
+          for (let i = 0; i < redName.length; i++) h = (h * 31 + redName.charCodeAt(i)) >>> 0;
+          primaryHex = RED_PALETTE[h % RED_PALETTE.length];
+        }
+      }
+    }
+
+    if (reg.cdp_id) {
+      const { data: cdpRow } = await supabase.from("catalog_cdp").select("nombre").eq("id", reg.cdp_id).maybeSingle();
+      if (cdpRow?.nombre) cdpName = cdpRow.nombre;
     }
 
     // ── Colores Dinámicos ───────────────────────────────────────────
@@ -239,14 +276,15 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     doc.circle(TX + TW - 18, TY + headerH - 6, 20, "F");
     doc.setGState(new (doc as any).GState({ opacity: 1 }));
 
-    // Badge dorado más grande: ENTRADA OFICIAL • PASE VIP
-    const badgeW = 74, badgeH = 9;
+    // Badge dorado más grande: RED Ministerial (si existe) o ENTRADA OFICIAL • PASE VIP
+    const badgeW = 78, badgeH = 9;
     doc.setFillColor(...GOLD);
     rr(doc, CX - badgeW / 2, TY + 6, badgeW, badgeH, 4.5, "F");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(...GREEN);
-    doc.text("ENTRADA OFICIAL  •  PASE VIP", CX, TY + 12.3, { align: "center" });
+    const headerBadgeLabel = redName ? `RED ${redName.toUpperCase()}  •  PASE OFICIAL` : "ENTRADA OFICIAL  •  PASE VIP";
+    doc.text(doc.splitTextToSize(headerBadgeLabel, badgeW - 6)[0], CX, TY + 12.1, { align: "center" });
 
     // Nombre del evento en dorado (más arriba, centrado, ancho completo)
     doc.setFont("helvetica", "bold");
@@ -317,6 +355,18 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
       curY += pLines.length * 4.4 + 4;
     } else {
       curY += 4;
+    }
+
+    if (redName || cdpName) {
+      const tagText = [redName ? `RED: ${redName}` : "", cdpName ? `CDP: ${cdpName}` : ""].filter(Boolean).join("  •  ");
+      const tagW = Math.min(TW - 16, Math.max(52, tagText.length * 1.9 + 10));
+      doc.setFillColor(...GREEN);
+      rr(doc, CX - tagW / 2, curY, tagW, 6.5, 3.2, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.8);
+      doc.setTextColor(...WHITE);
+      doc.text(doc.splitTextToSize(tagText, tagW - 6)[0], CX, curY + 4.4, { align: "center" });
+      curY += 9;
     }
 
     // ── Estado de pago (SOLO SI EL EVENTO ES DE PAGO) ─────────────

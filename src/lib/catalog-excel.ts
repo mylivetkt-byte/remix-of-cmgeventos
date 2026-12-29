@@ -14,6 +14,37 @@ export interface CatalogItem {
   activo: boolean;
   orden: number;
   red_id?: string | null;
+  color?: string | null;
+}
+
+export const RED_COLOR_PALETTE: { name: string; hex: string }[] = [
+  { name: "Azul Real", hex: "#2563EB" },
+  { name: "Magenta", hex: "#DB2777" },
+  { name: "Esmeralda", hex: "#059669" },
+  { name: "Ámbar", hex: "#D97706" },
+  { name: "Violeta", hex: "#7C3AED" },
+  { name: "Rojo", hex: "#DC2626" },
+  { name: "Turquesa", hex: "#0891B2" },
+  { name: "Naranja", hex: "#EA580C" },
+  { name: "Índigo", hex: "#4F46E5" },
+  { name: "Verde", hex: "#16A34A" },
+];
+
+export function getDefaultRedColorByIndex(index: number): string {
+  const safe = Math.abs(index) % RED_COLOR_PALETTE.length;
+  return RED_COLOR_PALETTE[safe].hex;
+}
+
+export function normalizeHexColor(raw?: string | null): string | null {
+  if (!raw) return null;
+  const clean = String(raw).trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean.toUpperCase();
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) return `#${clean.toUpperCase()}`;
+  if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
+    const c = clean.slice(1).split("").map((x) => x + x).join("");
+    return `#${c.toUpperCase()}`;
+  }
+  return null;
 }
 
 export interface ParsedCatalogRow {
@@ -21,6 +52,7 @@ export interface ParsedCatalogRow {
   nombre: string;
   orden: number;
   activo: boolean;
+  color?: string;
   redNombre?: string;
   matchedRedId?: string | null;
   existingId?: string | null;
@@ -66,6 +98,7 @@ const NAME_HEADERS = [
 const ORDER_HEADERS = ["orden", "order", "posicion", "nro", "numero"];
 const ACTIVE_HEADERS = ["activo", "active", "estado", "habilitado"];
 const RED_HEADERS = ["red ministerial", "red asociada", "nombre red", "red"];
+const COLOR_HEADERS = ["color", "hex", "color hex", "color red"];
 
 function findCol(headers: string[], candidates: string[]): number {
   const norm = headers.map(normalizeHeader);
@@ -93,7 +126,8 @@ function looksLikeHeaderRow(firstRow: string[]): boolean {
       NAME_HEADERS.includes(cell) ||
       ORDER_HEADERS.includes(cell) ||
       ACTIVE_HEADERS.includes(cell) ||
-      RED_HEADERS.includes(cell)
+      RED_HEADERS.includes(cell) ||
+      COLOR_HEADERS.includes(cell)
   );
 }
 
@@ -123,6 +157,7 @@ export function buildCatalogImportPreview(
   const orderIdx = hasHeader ? findCol(headers, ORDER_HEADERS) : -1;
   const activeIdx = hasHeader ? findCol(headers, ACTIVE_HEADERS) : -1;
   const redIdx = hasHeader && catalogTable === "catalog_cdp" ? findCol(headers, RED_HEADERS) : -1;
+  const colorIdx = hasHeader && catalogTable === "catalog_red" ? findCol(headers, COLOR_HEADERS) : -1;
 
   const existingByNorm = new Map<string, CatalogItem>();
   let maxOrder = 0;
@@ -141,6 +176,7 @@ export function buildCatalogImportPreview(
   const parsed: ParsedCatalogRow[] = [];
 
   let nextOrder = maxOrder + 1;
+  let newRedCounter = existingItems.length;
 
   for (let i = 0; i < dataRows.length; i++) {
     const row = dataRows[i];
@@ -151,6 +187,12 @@ export function buildCatalogImportPreview(
     const rawOrder = orderIdx >= 0 ? Number(String(row[orderIdx] ?? "").trim()) : NaN;
     const orden = Number.isFinite(rawOrder) && rawOrder > 0 ? Math.round(rawOrder) : nextOrder++;
     const activo = activeIdx >= 0 ? parseBooleanCell(String(row[activeIdx] ?? "")) : true;
+
+    let color: string | undefined;
+    if (catalogTable === "catalog_red") {
+      const rawColor = colorIdx >= 0 ? normalizeHexColor(String(row[colorIdx] ?? "")) : null;
+      color = rawColor || getDefaultRedColorByIndex(newRedCounter++);
+    }
 
     let redNombre: string | undefined;
     let matchedRedId: string | null = null;
@@ -187,6 +229,7 @@ export function buildCatalogImportPreview(
       nombre,
       orden,
       activo,
+      color,
       redNombre,
       matchedRedId,
       existingId,
@@ -230,16 +273,24 @@ export async function downloadCatalogExcel(
   const XLSX = await import("xlsx");
 
   const isCdp = catalogTable === "catalog_cdp";
-  const headers = isCdp ? ["nombre", "red_ministerial", "orden", "activo"] : ["nombre", "orden", "activo"];
+  const isRed = catalogTable === "catalog_red";
+  const headers = isCdp
+    ? ["nombre", "red_ministerial", "orden", "activo"]
+    : isRed
+    ? ["nombre", "color", "orden", "activo"]
+    : ["nombre", "orden", "activo"];
 
   let rows: (string | number)[][];
 
   if (mode === "export" && items.length > 0) {
-    rows = items.map((item) => {
+    rows = items.map((item, idx) => {
       const base: (string | number)[] = [item.nombre];
       if (isCdp) {
         const redName = redItems.find((r) => r.id === item.red_id)?.nombre || "";
         base.push(redName);
+      }
+      if (isRed) {
+        base.push(item.color || getDefaultRedColorByIndex(idx));
       }
       base.push(item.orden, item.activo ? "SI" : "NO");
       return base;
@@ -264,8 +315,12 @@ export async function downloadCatalogExcel(
         ["CDP Sur 2", sampleRed, 2, "SI"],
       ],
       catalog_red: [
-        ["Red Jóvenes", 1, "SI"],
-        ["Red Familias", 2, "SI"],
+        ["Elohim", "#2563EB", 1, "SI"],
+        ["Rohi", "#DB2777", 2, "SI"],
+        ["Nissi", "#059669", 3, "SI"],
+        ["Adonai", "#D97706", 4, "SI"],
+        ["Shaddai", "#7C3AED", 5, "SI"],
+        ["Jireh", "#DC2626", 6, "SI"],
       ],
       catalog_barrio: [
         ["Cabecera del Llano", 1, "SI"],

@@ -280,6 +280,7 @@ export type Database = {
       catalog_red: {
         Row: {
           activo: boolean
+          color: string | null
           created_at: string
           id: string
           nombre: string
@@ -288,6 +289,7 @@ export type Database = {
         }
         Insert: {
           activo?: boolean
+          color?: string | null
           created_at?: string
           id?: string
           nombre: string
@@ -296,6 +298,7 @@ export type Database = {
         }
         Update: {
           activo?: boolean
+          color?: string | null
           created_at?: string
           id?: string
           nombre?: string

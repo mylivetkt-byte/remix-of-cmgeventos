@@ -51,11 +51,14 @@ CREATE TABLE IF NOT EXISTS public.catalog_sexo (
 CREATE TABLE IF NOT EXISTS public.catalog_red (
   id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   nombre TEXT NOT NULL,
+  color TEXT DEFAULT '#0D9488',
   activo BOOLEAN NOT NULL DEFAULT true,
   orden INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.catalog_red ADD COLUMN IF NOT EXISTS color TEXT DEFAULT '#0D9488';
 
 CREATE TABLE IF NOT EXISTS public.catalog_cdp (
   id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,

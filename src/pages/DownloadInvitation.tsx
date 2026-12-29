@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Download, Loader2, AlertCircle } from "lucide-react";
-import { formatFullName } from "@/lib/date-utils";
+import { Loader2, AlertCircle, ArrowLeft } from "lucide-react";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { DigitalTicketCard, DigitalTicketData } from "@/components/ticket/DigitalTicketCard";
 
 const DownloadInvitation = () => {
   const { id } = useParams<{ id: string }>();
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
-  const [name, setName] = useState("");
+  const [ticket, setTicket] = useState<DigitalTicketData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,39 +25,114 @@ const DownloadInvitation = () => {
         return;
       }
 
-      const { data, error: fetchErr } = await supabase
+      const { data: reg, error: fetchErr } = await supabase
         .from("registrations")
-        .select("nombres, apellidos, pdf_url")
+        .select("id, event_id, nombres, apellidos, qr_code, asistio, pdf_url, estado_pago, red_id, cdp_id")
         .eq("id", id)
         .single();
 
-      if (fetchErr || !data) {
+      if (fetchErr || !reg) {
         if (isMounted) {
-          setError("Invitación no encontrada");
+          setError("Boleta o invitación no encontrada");
           setLoading(false);
         }
         return;
       }
 
-      if (isMounted) {
-        setName(formatFullName(data.nombres, data.apellidos));
+      // Cargar datos del evento
+      let eventData: any = null;
+      if (reg.event_id) {
+        const { data: evt } = await supabase
+          .from("events")
+          .select("nombre, fecha_evento, lugar_evento, banner_url, logo_url, color_primario, es_de_pago")
+          .eq("id", reg.event_id)
+          .maybeSingle();
+        eventData = evt;
       }
 
-      if (data.pdf_url) {
-        if (isMounted) {
-          setPdfUrl(data.pdf_url);
-          setLoading(false);
+      if (!eventData) {
+        const { data: cfg } = await supabase
+          .from("event_config")
+          .select("nombre_evento, fecha_evento, lugar_evento, logo_url")
+          .limit(1)
+          .maybeSingle();
+        if (cfg) {
+          eventData = {
+            nombre: cfg.nombre_evento,
+            fecha_evento: cfg.fecha_evento,
+            lugar_evento: cfg.lugar_evento,
+            banner_url: cfg.logo_url,
+          };
         }
-      } else {
-        // PDF not generated yet: generate on demand
-        if (isMounted) {
-          setGenerating(true);
-          setLoading(false);
+      }
+
+      // Cargar RED (con color, fallback si la columna color aún no existe en BD) y CDP
+      let redNombre: string | null = null;
+      let redColor: string | null = null;
+      let redOrden: number | null = null;
+      if (reg.red_id) {
+        const { data: redRow, error: redErr } = await supabase
+          .from("catalog_red")
+          .select("nombre, color, orden")
+          .eq("id", reg.red_id)
+          .maybeSingle();
+        if (!redErr && redRow) {
+          redNombre = redRow.nombre;
+          redColor = (redRow as any).color || null;
+          redOrden = redRow.orden ?? null;
+        } else if (redErr && redErr.message?.includes("color")) {
+          const { data: fallbackRed } = await supabase
+            .from("catalog_red")
+            .select("nombre, orden")
+            .eq("id", reg.red_id)
+            .maybeSingle();
+          if (fallbackRed) {
+            redNombre = fallbackRed.nombre;
+            redOrden = fallbackRed.orden ?? null;
+          }
         }
+      }
+
+      let cdpNombre: string | null = null;
+      if (reg.cdp_id) {
+        const { data: cdpRow } = await supabase
+          .from("catalog_cdp")
+          .select("nombre")
+          .eq("id", reg.cdp_id)
+          .maybeSingle();
+        if (cdpRow?.nombre) cdpNombre = cdpRow.nombre;
+      }
+
+      if (isMounted) {
+        setTicket({
+          registrationId: reg.id,
+          nombres: reg.nombres,
+          apellidos: reg.apellidos,
+          qrCode: reg.qr_code || reg.id,
+          asistio: reg.asistio,
+          pdfUrl: reg.pdf_url,
+          estadoPago: reg.estado_pago,
+          eventName: eventData?.nombre || "Evento CMG",
+          eventFecha: eventData?.fecha_evento || null,
+          eventLugar: eventData?.lugar_evento || null,
+          eventBannerUrl: eventData?.banner_url || eventData?.logo_url || null,
+          eventColor: eventData?.color_primario || null,
+          esDePago: eventData?.es_de_pago || false,
+          redNombre,
+          redColor,
+          redOrden,
+          cdpNombre,
+        });
+        setLoading(false);
+      }
+
+      // Si aún no tiene PDF generado, generarlo en segundo plano
+      if (!reg.pdf_url && isMounted) {
+        setGenerating(true);
         try {
           const res = await generateAndUploadInvitationPdf(id);
           if (res.success && res.pdfUrl && isMounted) {
-            setPdfUrl(res.pdfUrl);
+            setTicket((prev) => (prev ? { ...prev, pdfUrl: res.pdfUrl } : prev));
           }
         } catch (_) {}
         if (isMounted) setGenerating(false);
@@ -72,54 +146,62 @@ const DownloadInvitation = () => {
     };
   }, [id]);
 
+  const handleGeneratePdf = async () => {
+    if (!id) return;
+    setGenerating(true);
+    try {
+      const res = await generateAndUploadInvitationPdf(id);
+      if (res.success && res.pdfUrl) {
+        setTicket((prev) => (prev ? { ...prev, pdfUrl: res.pdfUrl } : prev));
+      }
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="min-h-screen bg-[#0B0C14] flex items-center justify-center">
+        <Loader2 className="h-9 w-9 animate-spin text-teal-400" />
       </div>
     );
   }
 
-  if (error) {
+  if (error || !ticket) {
     return (
-      <div className="relative min-h-screen flex flex-col items-center justify-center px-6 text-center">
-        <div className="orb orb-1" /><div className="orb orb-2" />
-        <AlertCircle className="relative z-10 h-12 w-12 text-destructive mb-4" />
-        <h1 className="relative z-10 text-xl font-bold text-foreground mb-2">{error}</h1>
-        <p className="relative z-10 text-muted-foreground">El enlace puede ser incorrecto o la invitación ya no está disponible.</p>
+      <div className="min-h-screen bg-[#0B0C14] text-white flex flex-col items-center justify-center px-6 text-center space-y-4">
+        <AlertCircle className="h-12 w-12 text-red-400" />
+        <h1 className="text-xl font-bold">{error || "Invitación no encontrada"}</h1>
+        <p className="text-sm text-slate-400 max-w-sm">
+          El enlace puede ser incorrecto o la boleta ya no está disponible.
+        </p>
+        <Link to="/">
+          <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800">
+            <ArrowLeft className="w-4 h-4 mr-2" /> Ir al inicio
+          </Button>
+        </Link>
       </div>
     );
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col items-center justify-center px-6 text-center">
-      <div className="orb orb-1" /><div className="orb orb-2" /><div className="orb orb-3" />
-      <div className="relative z-10 glass-card rounded-2xl p-10 max-w-sm w-full">
-        <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center mb-6 mx-auto">
-          <Download className="h-8 w-8 text-primary" />
-        </div>
-        <h1 className="text-2xl font-bold font-heading text-foreground mb-2">
-          Invitación de {name}
-        </h1>
-        <p className="text-muted-foreground mb-8 max-w-sm">
-          Haz clic en el botón para descargar tu invitación en formato PDF.
+    <div className="min-h-screen bg-[#0B0C14] text-white py-8 px-4 flex flex-col items-center justify-center space-y-5 font-sans">
+      <div className="text-center space-y-1">
+        <p className="text-[11px] font-extrabold uppercase tracking-[0.2em] text-slate-400">
+          Doxa Eventos • Centro Mundial de Gloria
         </p>
-        {pdfUrl ? (
-          <Button size="lg" asChild className="w-full">
-            <a href={pdfUrl} target="_blank" rel="noopener noreferrer">
-              <Download className="mr-2 h-5 w-5" />
-              Descargar Invitación
-            </a>
-          </Button>
-        ) : generating ? (
-          <Button size="lg" className="w-full" disabled>
-            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-            Generando pase oficial...
-          </Button>
-        ) : (
-          <p className="text-muted-foreground">La invitación aún se está generando. Por favor intenta en unos segundos.</p>
-        )}
+        <h1 className="text-lg font-extrabold text-white">Boleta Digital Oficial</h1>
       </div>
+
+      <DigitalTicketCard
+        ticket={ticket}
+        generatingPdf={generating}
+        onGeneratePdf={handleGeneratePdf}
+      />
+
+      <Link to="/" className="text-xs text-slate-400 hover:text-white transition-colors font-medium">
+        ← Volver al catálogo de eventos
+      </Link>
     </div>
   );
 };

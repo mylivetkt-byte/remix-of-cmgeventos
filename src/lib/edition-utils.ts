@@ -7,6 +7,10 @@ export interface EditionEventSummary {
   nombre: string;
   slug: string | null;
   fecha_evento?: string | null;
+  lugar_evento?: string | null;
+  banner_url?: string | null;
+  logo_url?: string | null;
+  color_primario?: string | null;
   edicion_actual?: number | null;
   fechas_programadas?: ScheduledEventDate[] | null;
   avance_automatico?: boolean | null;
@@ -29,7 +33,7 @@ export interface EventDateBucket {
 export async function fetchEventsWithEdition(): Promise<EditionEventSummary[]> {
   const { data, error } = await supabase
     .from("events")
-    .select("id, nombre, slug, fecha_evento, edicion_actual, fechas_programadas, avance_automatico, es_de_pago, precio")
+    .select("id, nombre, slug, fecha_evento, lugar_evento, banner_url, logo_url, color_primario, edicion_actual, fechas_programadas, avance_automatico, es_de_pago, precio")
     .order("created_at", { ascending: false });
 
   if (!error && data) {
@@ -41,7 +45,7 @@ export async function fetchEventsWithEdition(): Promise<EditionEventSummary[]> {
 
   const fallback = await supabase
     .from("events")
-    .select("id, nombre, slug, fecha_evento, es_de_pago, precio")
+    .select("id, nombre, slug, fecha_evento, lugar_evento, banner_url, logo_url, color_primario, es_de_pago, precio")
     .order("created_at", { ascending: false });
 
   return (fallback.data || []).map((e: any) => ({

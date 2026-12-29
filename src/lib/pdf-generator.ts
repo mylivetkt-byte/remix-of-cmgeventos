@@ -2,6 +2,7 @@ import jsPDF from "jspdf";
 import QRCode from "qrcode";
 import { supabase } from "@/integrations/supabase/client";
 import { formatEventDateTime, formatFullName } from "@/lib/date-utils";
+import { resolveRedColor } from "@/lib/red-color";
 
 function hexToRgb(hex: string, fallback: [number, number, number]): [number, number, number] {
   try {
@@ -107,6 +108,54 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
       }
     }
 
+    // 2b. Obtener RED y CDP del registro para colorear la boleta por RED
+    let redName = "";
+    let redColorHex: string | null = null;
+    let redOrden: number | null = null;
+    let cdpName = "";
+
+    if (reg.red_id) {
+      const { data: redRow, error: redErr } = await supabase
+        .from("catalog_red")
+        .select("nombre, color, orden")
+        .eq("id", reg.red_id)
+        .maybeSingle();
+
+      if (!redErr && redRow) {
+        redName = redRow.nombre || "";
+        redColorHex = (redRow as any).color || null;
+        redOrden = redRow.orden ?? null;
+      } else if (redErr && redErr.message?.includes("color")) {
+        const { data: fallbackRed } = await supabase
+          .from("catalog_red")
+          .select("nombre, orden")
+          .eq("id", reg.red_id)
+          .maybeSingle();
+        if (fallbackRed) {
+          redName = fallbackRed.nombre || "";
+          redOrden = fallbackRed.orden ?? null;
+        }
+      }
+    }
+
+    if (reg.cdp_id) {
+      const { data: cdpRow } = await supabase
+        .from("catalog_cdp")
+        .select("nombre")
+        .eq("id", reg.cdp_id)
+        .maybeSingle();
+      if (cdpRow?.nombre) cdpName = cdpRow.nombre;
+    }
+
+    if (redName) {
+      primaryHex = resolveRedColor({
+        redColor: redColorHex,
+        redName,
+        redOrden,
+        fallbackHex: primaryHex,
+      });
+    }
+
     const GREEN = hexToRgb(primaryHex, [11, 74, 52]);
     const GOLD = hexToRgb(secondaryHex, [212, 175, 55]);
     const WHITE: [number, number, number] = [255, 255, 255];
@@ -172,14 +221,15 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
     roundedRect(doc, TX, TY, TW, headerH, 8, "F");
     doc.rect(TX, TY + headerH / 2, TW, headerH / 2, "F");
 
-    // Badge dorado: ENTRADA OFICIAL • PASE VIP
-    const badgeW = 74, badgeH = 9;
+    // Badge superior: RED Ministerial (si existe) o ENTRADA OFICIAL • PASE VIP
+    const badgeW = 78, badgeH = 9;
     doc.setFillColor(...GOLD);
     roundedRect(doc, CX - badgeW / 2, TY + 6, badgeW, badgeH, 4.5, "F");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(...GREEN);
-    doc.text("ENTRADA OFICIAL  •  PASE VIP", CX, TY + 12.3, { align: "center" });
+    const headerBadgeLabel = redName ? `RED ${redName.toUpperCase()}  •  PASE OFICIAL` : "ENTRADA OFICIAL  •  PASE VIP";
+    doc.text(doc.splitTextToSize(headerBadgeLabel, badgeW - 6)[0], CX, TY + 12.1, { align: "center" });
 
     // Nombre del evento
     doc.setFont("helvetica", "bold");
@@ -246,6 +296,21 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
       curY += pLines.length * 4.4 + 4;
     } else {
       curY += 4;
+    }
+
+    // Pill identificadora de RED / CDP con el color de la RED
+    if (redName || cdpName) {
+      const tagText = [redName ? `RED: ${redName}` : "", cdpName ? `CDP: ${cdpName}` : ""]
+        .filter(Boolean)
+        .join("  •  ");
+      const tagW = Math.min(TW - 16, Math.max(52, tagText.length * 1.9 + 10));
+      doc.setFillColor(...GREEN);
+      roundedRect(doc, CX - tagW / 2, curY, tagW, 6.5, 3.2, "F");
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.8);
+      doc.setTextColor(...WHITE);
+      doc.text(doc.splitTextToSize(tagText, tagW - 6)[0], CX, curY + 4.4, { align: "center" });
+      curY += 9;
     }
 
     // Estado de pago (SOLO SI EL EVENTO ES DE PAGO)

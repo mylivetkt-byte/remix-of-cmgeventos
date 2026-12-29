@@ -153,9 +153,9 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
       }
     }
 
-    // Construir URL de descarga
-    const appUrl = Deno.env.get("APP_URL") || "https://cmgeventos.lovable.app";
-    const downloadUrl = reg.pdf_url || `${appUrl}/descargar/${registrationId}`;
+    // Construir URL de descarga de boleta digital
+    const appUrl = Deno.env.get("APP_URL") || "https://eventos.grupocmg.digital";
+    const downloadUrl = `${appUrl}/descargar/${registrationId}`;
 
     const attendeeFullName = [reg.nombres, reg.apellidos]
       .map((s) => (s ? String(s).trim() : ""))

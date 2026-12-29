@@ -35,6 +35,9 @@ import {
   parseCatalogExcelFile,
   downloadCatalogExcel,
   normalizeCatalogKey,
+  RED_COLOR_PALETTE,
+  getDefaultRedColorByIndex,
+  normalizeHexColor,
 } from "@/lib/catalog-excel";
 
 const CATALOGS: { table: CatalogTable; label: string; icon: React.ReactNode }[] = [
@@ -54,6 +57,7 @@ export function CatalogManager() {
   const [formOrden, setFormOrden] = useState(0);
   const [formActivo, setFormActivo] = useState(true);
   const [formRedId, setFormRedId] = useState<string>("");
+  const [formColor, setFormColor] = useState<string>("#2563EB");
 
   // Estados de importación Excel
   const [importOpen, setImportOpen] = useState(false);
@@ -84,29 +88,46 @@ export function CatalogManager() {
     },
   });
 
-  const isMissingRedIdError = (err: any) =>
-    Boolean(err?.message && err.message.includes("red_id") && (err.message.includes("schema cache") || err.message.includes("column")));
+  const isMissingColumnError = (err: any, columnName: string) =>
+    Boolean(err?.message && err.message.includes(columnName) && (err.message.includes("schema cache") || err.message.includes("column")));
 
   const upsert = useMutation({
     mutationFn: async () => {
       const basePayload: any = { nombre: formName, orden: formOrden, activo: formActivo };
-      const payload: any = selected === "catalog_cdp" ? { ...basePayload, red_id: formRedId || null } : basePayload;
+      const payload: any = { ...basePayload };
+      if (selected === "catalog_cdp") {
+        payload.red_id = formRedId || null;
+      } else if (selected === "catalog_red") {
+        payload.color = normalizeHexColor(formColor) || "#2563EB";
+      }
 
       if (editing) {
         const { error } = await supabase.from(selected).update(payload).eq("id", editing.id);
-        if (error && selected === "catalog_cdp" && isMissingRedIdError(error)) {
+        if (error && selected === "catalog_cdp" && isMissingColumnError(error, "red_id")) {
           const retry = await supabase.from(selected).update(basePayload).eq("id", editing.id);
           if (retry.error) throw retry.error;
           toast.warning("Guardado sin RED asociada: ejecuta el SQL para agregar la columna red_id en catalog_cdp.");
           return;
         }
+        if (error && selected === "catalog_red" && isMissingColumnError(error, "color")) {
+          const retry = await supabase.from(selected).update(basePayload).eq("id", editing.id);
+          if (retry.error) throw retry.error;
+          toast.warning("Guardado sin color: ejecuta el SQL 20261229_catalog_red_color.sql para guardar colores en RED.");
+          return;
+        }
         if (error) throw error;
       } else {
         const { error } = await supabase.from(selected).insert(payload);
-        if (error && selected === "catalog_cdp" && isMissingRedIdError(error)) {
+        if (error && selected === "catalog_cdp" && isMissingColumnError(error, "red_id")) {
           const retry = await supabase.from(selected).insert(basePayload);
           if (retry.error) throw retry.error;
           toast.warning("Guardado sin RED asociada: ejecuta el SQL para agregar la columna red_id en catalog_cdp.");
+          return;
+        }
+        if (error && selected === "catalog_red" && isMissingColumnError(error, "color")) {
+          const retry = await supabase.from(selected).insert(basePayload);
+          if (retry.error) throw retry.error;
+          toast.warning("Guardado sin color: ejecuta el SQL 20261229_catalog_red_color.sql para guardar colores en RED.");
           return;
         }
         if (error) throw error;
@@ -143,6 +164,7 @@ export function CatalogManager() {
     setFormOrden((query.data?.length || 0) + 1);
     setFormActivo(true);
     setFormRedId("");
+    setFormColor(getDefaultRedColorByIndex(query.data?.length || 0));
     setDialogOpen(true);
   };
 
@@ -152,6 +174,7 @@ export function CatalogManager() {
     setFormOrden(item.orden);
     setFormActivo(item.activo);
     setFormRedId(item.red_id || "");
+    setFormColor(normalizeHexColor(item.color) || getDefaultRedColorByIndex(Math.max(0, (item.orden || 1) - 1)));
     setDialogOpen(true);
   };
 
@@ -204,16 +227,24 @@ export function CatalogManager() {
 
       let createdRedsCount = 0;
       if (selected === "catalog_cdp" && autoCreateMissingReds && importPreview.missingReds.length > 0) {
+        const existingRedCount = redQuery.data?.length || 0;
         let nextRedOrder = (redQuery.data?.reduce((m, r) => Math.max(m, Number(r.orden || 0)), 0) || 0) + 1;
-        const redPayloads = importPreview.missingReds.map((nombre) => ({
+        const redPayloads = importPreview.missingReds.map((nombre, idx) => ({
           nombre,
           orden: nextRedOrder++,
           activo: true,
+          color: getDefaultRedColorByIndex(existingRedCount + idx),
         }));
-        const { data: createdReds, error: redErr } = await supabase
+        let { data: createdReds, error: redErr } = await supabase
           .from("catalog_red")
           .insert(redPayloads)
           .select();
+        if (redErr && isMissingColumnError(redErr, "color")) {
+          const legacyRedPayloads = redPayloads.map(({ color: _c, ...rest }) => rest);
+          const retryReds = await supabase.from("catalog_red").insert(legacyRedPayloads).select();
+          createdReds = retryReds.data;
+          redErr = retryReds.error;
+        }
         if (redErr) throw redErr;
         for (const cr of (createdReds || []) as CatalogItem[]) {
           redMap.set(normalizeCatalogKey(cr.nombre), cr.id);
@@ -222,6 +253,7 @@ export function CatalogManager() {
       }
 
       let skippedRedAssociation = false;
+      let skippedRedColor = false;
 
       if (toInsertRows.length > 0) {
         const insertPayloads = toInsertRows.map((r) => {
@@ -235,14 +267,21 @@ export function CatalogManager() {
               ? redMap.get(normalizeCatalogKey(r.redNombre)) ?? r.matchedRedId ?? null
               : null;
             item.red_id = resolvedRedId;
+          } else if (selected === "catalog_red" && r.color) {
+            item.color = r.color;
           }
           return item;
         });
 
         const { error: insertErr } = await supabase.from(selected).insert(insertPayloads as any);
-        if (insertErr && selected === "catalog_cdp" && isMissingRedIdError(insertErr)) {
+        if (insertErr && selected === "catalog_cdp" && isMissingColumnError(insertErr, "red_id")) {
           skippedRedAssociation = true;
           const legacyPayloads = insertPayloads.map(({ red_id: _r, ...rest }) => rest);
+          const { error: retryErr } = await supabase.from(selected).insert(legacyPayloads as any);
+          if (retryErr) throw retryErr;
+        } else if (insertErr && selected === "catalog_red" && isMissingColumnError(insertErr, "color")) {
+          skippedRedColor = true;
+          const legacyPayloads = insertPayloads.map(({ color: _c, ...rest }) => rest);
           const { error: retryErr } = await supabase.from(selected).insert(legacyPayloads as any);
           if (retryErr) throw retryErr;
         } else if (insertErr) {
@@ -262,13 +301,22 @@ export function CatalogManager() {
         if (selected === "catalog_cdp" && r.redNombre && !skippedRedAssociation) {
           const resolvedRedId = redMap.get(normalizeCatalogKey(r.redNombre)) ?? r.matchedRedId ?? null;
           if (resolvedRedId) updatePayload.red_id = resolvedRedId;
+        } else if (selected === "catalog_red" && r.color && !skippedRedColor) {
+          updatePayload.color = r.color;
         }
         const { error: updErr } = await supabase
           .from(selected)
           .update(updatePayload)
           .eq("id", r.existingId);
-        if (updErr && selected === "catalog_cdp" && isMissingRedIdError(updErr)) {
+        if (updErr && selected === "catalog_cdp" && isMissingColumnError(updErr, "red_id")) {
           skippedRedAssociation = true;
+          const { error: retryUpdErr } = await supabase
+            .from(selected)
+            .update(baseUpdate)
+            .eq("id", r.existingId);
+          if (retryUpdErr) throw retryUpdErr;
+        } else if (updErr && selected === "catalog_red" && isMissingColumnError(updErr, "color")) {
+          skippedRedColor = true;
           const { error: retryUpdErr } = await supabase
             .from(selected)
             .update(baseUpdate)
@@ -295,6 +343,9 @@ export function CatalogManager() {
       toast.success(`Importación completada: ${parts.join(", ")}`);
       if (skippedRedAssociation) {
         toast.warning("Falta la columna red_id en catalog_cdp: se crearon los CDPs y las REDs, pero ejecuta la migración SQL para vincular cada CDP con su RED.");
+      }
+      if (skippedRedColor) {
+        toast.warning("Falta la columna color en catalog_red: ejecuta 20261229_catalog_red_color.sql para guardar colores.");
       }
 
       setImportOpen(false);
@@ -387,18 +438,50 @@ export function CatalogManager() {
             <TableRow className="border-slate-200 hover:bg-slate-50">
               <TableHead className="text-slate-800 font-extrabold text-sm py-3.5">Nombre</TableHead>
               {selected === "catalog_cdp" && <TableHead className="text-teal-800 font-extrabold text-sm py-3.5">RED Asociada</TableHead>}
+              {selected === "catalog_red" && <TableHead className="text-teal-800 font-extrabold text-sm py-3.5">Color Boleta</TableHead>}
               <TableHead className="text-slate-800 font-extrabold text-sm py-3.5">Orden</TableHead>
               <TableHead className="text-slate-800 font-extrabold text-sm py-3.5">Estado</TableHead>
               <TableHead className="text-slate-800 font-extrabold text-sm py-3.5 text-right pr-6">Acciones</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {query.data?.map((item) => (
+            {query.data?.map((item, idx) => (
               <TableRow key={item.id} className="hover:bg-slate-50/70 border-slate-100 transition-colors">
                 <TableCell className="font-bold text-slate-900 text-sm py-3">{item.nombre}</TableCell>
                 {selected === "catalog_cdp" && (
                   <TableCell className="text-slate-700 font-medium text-sm py-3">
-                    {redQuery.data?.find((r) => r.id === item.red_id)?.nombre || "—"}
+                    {(() => {
+                      const matchedRed = redQuery.data?.find((r) => r.id === item.red_id);
+                      if (!matchedRed) return "—";
+                      const redColor = normalizeHexColor(matchedRed.color);
+                      return (
+                        <span className="inline-flex items-center gap-2 font-semibold">
+                          {redColor && (
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                              style={{ backgroundColor: redColor }}
+                            />
+                          )}
+                          {matchedRed.nombre}
+                        </span>
+                      );
+                    })()}
+                  </TableCell>
+                )}
+                {selected === "catalog_red" && (
+                  <TableCell className="py-3">
+                    {(() => {
+                      const c = normalizeHexColor(item.color) || getDefaultRedColorByIndex(idx);
+                      return (
+                        <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-bold border border-slate-200 bg-slate-50">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                            style={{ backgroundColor: c }}
+                          />
+                          <span className="font-mono text-slate-700">{c}</span>
+                        </span>
+                      );
+                    })()}
                   </TableCell>
                 )}
                 <TableCell className="text-slate-800 font-semibold text-sm py-3">{item.orden}</TableCell>
@@ -463,6 +546,40 @@ export function CatalogManager() {
               <Switch checked={formActivo} onCheckedChange={setFormActivo} />
             </div>
 
+            {selected === "catalog_red" && (
+              <div className="space-y-2 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                <Label className="text-xs font-bold text-emerald-950">Color de la RED en Boletas</Label>
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="color"
+                    value={normalizeHexColor(formColor) || "#2563EB"}
+                    onChange={(e) => setFormColor(e.target.value.toUpperCase())}
+                    className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer bg-white p-0.5"
+                  />
+                  <Input
+                    value={formColor}
+                    onChange={(e) => setFormColor(e.target.value)}
+                    placeholder="#2563EB"
+                    className="bg-white border-emerald-300 text-xs font-mono font-bold text-emerald-950"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {RED_COLOR_PALETTE.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => setFormColor(c.hex)}
+                      title={c.name}
+                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                        normalizeHexColor(formColor) === c.hex ? "border-slate-900 scale-110" : "border-white shadow-xs"
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {selected === "catalog_cdp" && (
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-emerald-950">RED Ministerial Asociada</Label>
@@ -519,6 +636,11 @@ export function CatalogManager() {
                 {selected === "catalog_cdp" && (
                   <li>
                     Para <strong>Casa de Paz (CDP)</strong> puedes incluir la columna <code className="font-mono font-bold text-teal-800">red_ministerial</code> con el nombre de la RED asociada.
+                  </li>
+                )}
+                {selected === "catalog_red" && (
+                  <li>
+                    Para <strong>RED Ministerial</strong> puedes incluir la columna <code className="font-mono font-bold text-teal-800">color</code> en formato hex (ej. <code className="font-mono">#2563EB</code>). Si la omites, se asignará un color distinto automáticamente.
                   </li>
                 )}
               </ul>
@@ -610,6 +732,7 @@ export function CatalogManager() {
                         <TableHead className="font-bold">Fila</TableHead>
                         <TableHead className="font-bold">Nombre</TableHead>
                         {selected === "catalog_cdp" && <TableHead className="font-bold">RED</TableHead>}
+                        {selected === "catalog_red" && <TableHead className="font-bold">Color</TableHead>}
                         <TableHead className="font-bold">Orden</TableHead>
                         <TableHead className="font-bold">Estado</TableHead>
                         <TableHead className="font-bold">Acción</TableHead>
@@ -622,6 +745,17 @@ export function CatalogManager() {
                           <TableCell className="font-bold text-slate-900">{r.nombre}</TableCell>
                           {selected === "catalog_cdp" && (
                             <TableCell className="text-slate-700">{r.redNombre || "—"}</TableCell>
+                          )}
+                          {selected === "catalog_red" && (
+                            <TableCell>
+                              <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                                <span
+                                  className="w-3 h-3 rounded-full border border-black/15"
+                                  style={{ backgroundColor: r.color || "#2563EB" }}
+                                />
+                                {r.color || "Auto"}
+                              </span>
+                            </TableCell>
                           )}
                           <TableCell>{r.orden}</TableCell>
                           <TableCell>{r.activo ? "Activo" : "Inactivo"}</TableCell>

@@ -162,8 +162,8 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
       }
     }
 
-    const appUrl      = Deno.env.get("APP_URL") || "https://cmgeventos.lovable.app";
-    const downloadUrl = reg.pdf_url || `${appUrl}/descargar/${registrationId}`;
+    const appUrl      = Deno.env.get("APP_URL") || "https://eventos.grupocmg.digital";
+    const downloadUrl = `${appUrl}/descargar/${registrationId}`;
 
     // ── HTML Blanco Elegante con Acentos Verdes y Dorados ────────────
     const htmlContent = `<!DOCTYPE html>
