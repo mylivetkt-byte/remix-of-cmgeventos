@@ -35,6 +35,15 @@ export function useCdpWithRed() {
         .select("id, nombre, activo, orden, red_id")
         .eq("activo", true)
         .order("orden");
+      if (error && error.message?.includes("red_id")) {
+        const fallback = await supabase
+          .from("catalog_cdp")
+          .select("id, nombre, activo, orden")
+          .eq("activo", true)
+          .order("orden");
+        if (fallback.error) throw fallback.error;
+        return (fallback.data || []).map((c: any) => ({ ...c, red_id: null })) as CdpWithRed[];
+      }
       if (error) throw error;
       return data as CdpWithRed[];
     },

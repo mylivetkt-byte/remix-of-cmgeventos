@@ -84,17 +84,31 @@ export function CatalogManager() {
     },
   });
 
+  const isMissingRedIdError = (err: any) =>
+    Boolean(err?.message && err.message.includes("red_id") && (err.message.includes("schema cache") || err.message.includes("column")));
+
   const upsert = useMutation({
     mutationFn: async () => {
-      const payload: any = { nombre: formName, orden: formOrden, activo: formActivo };
-      if (selected === "catalog_cdp") {
-        payload.red_id = formRedId || null;
-      }
+      const basePayload: any = { nombre: formName, orden: formOrden, activo: formActivo };
+      const payload: any = selected === "catalog_cdp" ? { ...basePayload, red_id: formRedId || null } : basePayload;
+
       if (editing) {
         const { error } = await supabase.from(selected).update(payload).eq("id", editing.id);
+        if (error && selected === "catalog_cdp" && isMissingRedIdError(error)) {
+          const retry = await supabase.from(selected).update(basePayload).eq("id", editing.id);
+          if (retry.error) throw retry.error;
+          toast.warning("Guardado sin RED asociada: ejecuta el SQL para agregar la columna red_id en catalog_cdp.");
+          return;
+        }
         if (error) throw error;
       } else {
         const { error } = await supabase.from(selected).insert(payload);
+        if (error && selected === "catalog_cdp" && isMissingRedIdError(error)) {
+          const retry = await supabase.from(selected).insert(basePayload);
+          if (retry.error) throw retry.error;
+          toast.warning("Guardado sin RED asociada: ejecuta el SQL para agregar la columna red_id en catalog_cdp.");
+          return;
+        }
         if (error) throw error;
       }
     },
@@ -207,6 +221,8 @@ export function CatalogManager() {
         }
       }
 
+      let skippedRedAssociation = false;
+
       if (toInsertRows.length > 0) {
         const insertPayloads = toInsertRows.map((r) => {
           const item: Record<string, any> = {
@@ -224,18 +240,26 @@ export function CatalogManager() {
         });
 
         const { error: insertErr } = await supabase.from(selected).insert(insertPayloads as any);
-        if (insertErr) throw insertErr;
+        if (insertErr && selected === "catalog_cdp" && isMissingRedIdError(insertErr)) {
+          skippedRedAssociation = true;
+          const legacyPayloads = insertPayloads.map(({ red_id: _r, ...rest }) => rest);
+          const { error: retryErr } = await supabase.from(selected).insert(legacyPayloads as any);
+          if (retryErr) throw retryErr;
+        } else if (insertErr) {
+          throw insertErr;
+        }
       }
 
       let updatedCount = 0;
       for (const r of toUpdateRows) {
         if (!r.existingId) continue;
-        const updatePayload: Record<string, any> = {
+        const baseUpdate: Record<string, any> = {
           nombre: r.nombre,
           orden: r.orden,
           activo: r.activo,
         };
-        if (selected === "catalog_cdp" && r.redNombre) {
+        const updatePayload: Record<string, any> = { ...baseUpdate };
+        if (selected === "catalog_cdp" && r.redNombre && !skippedRedAssociation) {
           const resolvedRedId = redMap.get(normalizeCatalogKey(r.redNombre)) ?? r.matchedRedId ?? null;
           if (resolvedRedId) updatePayload.red_id = resolvedRedId;
         }
@@ -243,7 +267,16 @@ export function CatalogManager() {
           .from(selected)
           .update(updatePayload)
           .eq("id", r.existingId);
-        if (updErr) throw updErr;
+        if (updErr && selected === "catalog_cdp" && isMissingRedIdError(updErr)) {
+          skippedRedAssociation = true;
+          const { error: retryUpdErr } = await supabase
+            .from(selected)
+            .update(baseUpdate)
+            .eq("id", r.existingId);
+          if (retryUpdErr) throw retryUpdErr;
+        } else if (updErr) {
+          throw updErr;
+        }
         updatedCount++;
       }
 
@@ -260,6 +293,9 @@ export function CatalogManager() {
       if (updatedCount > 0) parts.push(`${updatedCount} actualizados`);
       if (createdRedsCount > 0) parts.push(`${createdRedsCount} REDs creadas`);
       toast.success(`Importación completada: ${parts.join(", ")}`);
+      if (skippedRedAssociation) {
+        toast.warning("Falta la columna red_id en catalog_cdp: se crearon los CDPs y las REDs, pero ejecuta la migración SQL para vincular cada CDP con su RED.");
+      }
 
       setImportOpen(false);
       resetImportModal();

@@ -48,15 +48,6 @@ CREATE TABLE IF NOT EXISTS public.catalog_sexo (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS public.catalog_cdp (
-  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  nombre TEXT NOT NULL,
-  activo BOOLEAN NOT NULL DEFAULT true,
-  orden INT NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 CREATE TABLE IF NOT EXISTS public.catalog_red (
   id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   nombre TEXT NOT NULL,
@@ -65,6 +56,18 @@ CREATE TABLE IF NOT EXISTS public.catalog_red (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS public.catalog_cdp (
+  id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  nombre TEXT NOT NULL,
+  red_id UUID REFERENCES public.catalog_red(id) ON DELETE SET NULL,
+  activo BOOLEAN NOT NULL DEFAULT true,
+  orden INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.catalog_cdp ADD COLUMN IF NOT EXISTS red_id UUID REFERENCES public.catalog_red(id) ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS public.catalog_barrio (
   id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
