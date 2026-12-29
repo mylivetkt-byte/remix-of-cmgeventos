@@ -3,6 +3,8 @@ import {
   resolveTargetEdition,
   getEditionNumbersList,
   formatEditionLabel,
+  resolveEffectiveEventState,
+  formatShortEventDate,
 } from "@/lib/edition-utils";
 import { getColombiaDateKey } from "@/lib/date-utils";
 
@@ -25,9 +27,28 @@ describe("edition-utils & date-utils", () => {
     expect(getEditionNumbersList(0)).toEqual([1]);
   });
 
-  it("formatea etiqueta de edición con o sin fecha", () => {
-    expect(formatEditionLabel(2, "2026-08-15")).toBe("Ed. #2 (2026-08-15)");
-    expect(formatEditionLabel(null, null)).toBe("Ed. #1");
+  it("formatea etiqueta de edición con fecha real y título programado", () => {
+    const scheduled = [
+      { id: "1", fecha: "2026-08-15T08:00:00-05:00", edicion: 2, titulo: "Retiro Agosto" },
+    ];
+    expect(formatEditionLabel(2, "2026-08-15", scheduled)).toContain("Retiro Agosto");
+    expect(formatEditionLabel(null, null)).toBe("Fecha #1");
+    expect(formatShortEventDate("2026-08-15")).toContain("2026");
+  });
+
+  it("avanza automáticamente a la siguiente fecha programada si avance_automatico está activo", () => {
+    const evt = {
+      fecha_evento: "2020-01-10T08:00:00-05:00",
+      edicion_actual: 1,
+      avance_automatico: true,
+      fechas_programadas: [
+        { id: "1", fecha: "2020-01-10T08:00:00-05:00", edicion: 1, titulo: "Pasado" },
+        { id: "2", fecha: "2099-07-18T08:00:00-05:00", edicion: 2, titulo: "Futuro" },
+      ],
+    };
+    const resolved = resolveEffectiveEventState(evt);
+    expect(resolved.effectiveEdicion).toBe(2);
+    expect(resolved.effectiveTitulo).toBe("Futuro");
   });
 
   it("extrae la fecha YYYY-MM-DD en zona horaria Colombia", () => {

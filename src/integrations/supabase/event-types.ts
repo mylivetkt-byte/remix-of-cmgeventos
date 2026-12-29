@@ -1,3 +1,10 @@
+export interface ScheduledEventDate {
+  id: string;
+  fecha: string;
+  edicion: number;
+  titulo?: string;
+}
+
 export interface EventItem {
   id: string;
   slug: string;
@@ -12,6 +19,8 @@ export interface EventItem {
   activo: boolean;
   requiere_checkin: boolean;
   edicion_actual?: number | null;
+  fechas_programadas?: ScheduledEventDate[] | null;
+  avance_automatico?: boolean | null;
   asunto_correo?: string | null;
   mensaje_correo?: string | null;
   mensaje_whatsapp?: string | null;

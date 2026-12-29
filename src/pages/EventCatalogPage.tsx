@@ -12,6 +12,7 @@ import { CasaDePazForm } from "@/components/CasaDePazForm";
 import { CasaDePazPrompt } from "@/components/CasaDePazPrompt";
 import { AuditorioBanner } from "@/components/AuditorioBanner";
 import { formatEventDateTime } from "@/lib/date-utils";
+import { resolveEffectiveEventState } from "@/lib/edition-utils";
 
 export const EventCatalogPage = () => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -223,7 +224,9 @@ export const EventCatalogPage = () => {
                 <CardContent className="space-y-2.5 text-xs sm:text-sm text-slate-900 border-t border-slate-100 pt-4 mx-6 mt-auto">
                   <div className="flex items-center gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
                     <Calendar className="w-4 h-4 text-teal-700 shrink-0" />
-                    <span className="capitalize font-semibold text-slate-800">{formatDate(evt.fecha_evento)}</span>
+                    <span className="capitalize font-semibold text-slate-800">
+                      {formatDate(resolveEffectiveEventState(evt).effectiveFecha || evt.fecha_evento)}
+                    </span>
                   </div>
                   {evt.lugar_evento && (
                     <div className="flex items-center gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Calendar, MapPin, Ticket, AlertCircle, Sparkles } from "lucide-react";
 import { formatEventDateTime } from "@/lib/date-utils";
+import { resolveEffectiveEventState } from "@/lib/edition-utils";
 
 interface SuccessData {
   nombres: string;
@@ -29,9 +30,12 @@ export const EventRegistrationPage = () => {
     return dt.fullDateText || dt.eventDate;
   };
 
+  const effectiveState = event ? resolveEffectiveEventState(event) : { effectiveFecha: null, effectiveEdicion: 1 };
+  const effectiveEventFecha = effectiveState.effectiveFecha || event?.fecha_evento;
+
   const getWhatsAppUrl = () => {
     if (!successData || !event) return "";
-    const dt = formatEventDateTime(event.fecha_evento);
+    const dt = formatEventDateTime(effectiveEventFecha);
     const downloadUrl = `${window.location.origin}/descargar/${successData.registrationId}`;
     const rawMsg = event.mensaje_whatsapp || "Hola, aquí está mi invitación al evento.";
     
@@ -188,10 +192,10 @@ export const EventRegistrationPage = () => {
             )}
 
             <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm text-slate-900 font-bold pt-1">
-              {event.fecha_evento && (
+              {effectiveEventFecha && (
                 <div className="flex items-center gap-2 bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200">
                   <Calendar className="w-4 h-4 text-teal-700" />
-                  <span className="capitalize">{formatDate(event.fecha_evento)}</span>
+                  <span className="capitalize">{formatDate(effectiveEventFecha)}</span>
                 </div>
               )}
               {event.lugar_evento && (
@@ -243,22 +247,22 @@ export const EventRegistrationPage = () => {
               ) : (fieldConfigs && fieldConfigs.length > 0) ? (
                 <DynamicRegistrationForm
                   eventId={event.id}
-                  edicionActual={event.edicion_actual ?? 1}
-                  eventFecha={event.fecha_evento}
+                  edicionActual={effectiveState.effectiveEdicion}
+                  eventFecha={effectiveEventFecha}
                   onSuccess={setSuccessData}
                 />
               ) : isRetiroSanidad ? (
                 <RetiroSanidadForm
                   eventId={event.id}
-                  edicionActual={event.edicion_actual ?? 1}
-                  eventFecha={event.fecha_evento}
+                  edicionActual={effectiveState.effectiveEdicion}
+                  eventFecha={effectiveEventFecha}
                   onSuccess={setSuccessData}
                 />
               ) : (
                 <DynamicRegistrationForm
                   eventId={event.id}
-                  edicionActual={event.edicion_actual ?? 1}
-                  eventFecha={event.fecha_evento}
+                  edicionActual={effectiveState.effectiveEdicion}
+                  eventFecha={effectiveEventFecha}
                   onSuccess={setSuccessData}
                 />
               )}

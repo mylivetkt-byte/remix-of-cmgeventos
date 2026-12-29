@@ -1,8 +1,10 @@
 -- Migración GLOBAL para soportar múltiples fechas/ediciones en TODOS los eventos (existentes y nuevos) sin borrar el historial
 
--- 1. Agregar control de edición actual a 'events' (aplica a todos los eventos actuales y futuros)
+-- 1. Agregar control de edición actual y calendario de fechas programadas a 'events' (aplica a todos los eventos actuales y futuros)
 ALTER TABLE public.events
-  ADD COLUMN IF NOT EXISTS edicion_actual INT NOT NULL DEFAULT 1;
+  ADD COLUMN IF NOT EXISTS edicion_actual INT NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS fechas_programadas JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS avance_automatico BOOLEAN NOT NULL DEFAULT false;
 
 -- 2. Agregar número y fecha de edición a la tabla principal 'registrations' (usada por todos los eventos, formularios y reportes)
 ALTER TABLE public.registrations

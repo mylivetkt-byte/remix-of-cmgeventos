@@ -1492,6 +1492,7 @@ export type Database = {
         Row: {
           activo: boolean
           asunto_correo: string
+          avance_automatico: boolean
           banner_url: string | null
           barrio_como_combo: boolean
           bloques_orden: Json
@@ -1505,6 +1506,7 @@ export type Database = {
           es_de_pago: boolean | null
           fecha: string | null
           fecha_evento: string | null
+          fechas_programadas: Json
           id: string
           instrucciones_pago: string | null
           invitado_obligatorio: boolean
@@ -1529,6 +1531,7 @@ export type Database = {
         Insert: {
           activo?: boolean
           asunto_correo?: string
+          avance_automatico?: boolean
           banner_url?: string | null
           barrio_como_combo?: boolean
           bloques_orden?: Json
@@ -1542,6 +1545,7 @@ export type Database = {
           es_de_pago?: boolean | null
           fecha?: string | null
           fecha_evento?: string | null
+          fechas_programadas?: Json
           id?: string
           instrucciones_pago?: string | null
           invitado_obligatorio?: boolean
@@ -1566,6 +1570,7 @@ export type Database = {
         Update: {
           activo?: boolean
           asunto_correo?: string
+          avance_automatico?: boolean
           banner_url?: string | null
           barrio_como_combo?: boolean
           bloques_orden?: Json
@@ -1579,6 +1584,7 @@ export type Database = {
           es_de_pago?: boolean | null
           fecha?: string | null
           fecha_evento?: string | null
+          fechas_programadas?: Json
           id?: string
           instrucciones_pago?: string | null
           invitado_obligatorio?: boolean

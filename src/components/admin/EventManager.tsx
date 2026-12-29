@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { EventItem } from "@/integrations/supabase/event-types";
+import { EventItem, ScheduledEventDate } from "@/integrations/supabase/event-types";
+import { EventCalendarEditor } from "@/components/admin/EventCalendarEditor";
+import { resolveEffectiveEventState, formatShortEventDate } from "@/lib/edition-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,8 +54,8 @@ export const EventManager = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [currentEdition, setCurrentEdition] = useState<number>(1);
-  const [originalDateKey, setOriginalDateKey] = useState<string>("");
-  const [startNewEdition, setStartNewEdition] = useState<boolean>(false);
+  const [scheduledDates, setScheduledDates] = useState<ScheduledEventDate[]>([]);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"general" | "campos" | "pago" | "sistema">("general");
   const [dragBlockIdx, setDragBlockIdx] = useState<number | null>(null);
 
@@ -168,15 +170,15 @@ export const EventManager = () => {
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return data as EventItem[];
+      return (data as unknown as EventItem[]) || [];
     },
   });
 
   const resetForm = () => {
     setEditingEventId(null);
     setCurrentEdition(1);
-    setOriginalDateKey("");
-    setStartNewEdition(false);
+    setScheduledDates([]);
+    setAutoAdvance(false);
     setLogoPreview(null);
     setBannerPreview(null);
     setActiveTab("general");
@@ -242,10 +244,19 @@ export const EventManager = () => {
 
   const handleEditClick = async (evt: EventItem) => {
     setEditingEventId(evt.id);
-    setCurrentEdition(evt.edicion_actual ?? 1);
+    const edActual = evt.edicion_actual ?? 1;
+    setCurrentEdition(edActual);
     const dateVal = toDateTimeLocalInput(evt.fecha_evento);
-    setOriginalDateKey(getColombiaDateKey(evt.fecha_evento));
-    setStartNewEdition(false);
+    const existingScheduled = Array.isArray(evt.fechas_programadas) ? evt.fechas_programadas : [];
+    if (existingScheduled.length > 0) {
+      setScheduledDates(existingScheduled);
+    } else if (evt.fecha_evento) {
+      const k = getColombiaDateKey(evt.fecha_evento);
+      setScheduledDates([{ id: `${k}-${edActual}`, fecha: evt.fecha_evento, edicion: edActual }]);
+    } else {
+      setScheduledDates([]);
+    }
+    setAutoAdvance(Boolean(evt.avance_automatico));
     setLogoPreview(evt.logo_url || null);
     setBannerPreview(evt.banner_url || null);
 
@@ -527,7 +538,9 @@ export const EventManager = () => {
         mensaje_personalizado: data.mensaje_personalizado || null,
         proteccion_datos: data.proteccion_datos || null,
         bloques_orden: data.bloques_orden,
-        edicion_actual: editingEventId ? (startNewEdition ? currentEdition + 1 : currentEdition) : 1,
+        edicion_actual: currentEdition,
+        fechas_programadas: scheduledDates,
+        avance_automatico: autoAdvance,
       };
 
       let targetEventId = editingEventId;
@@ -609,13 +622,7 @@ export const EventManager = () => {
       }
     },
     onSuccess: () => {
-      toast.success(
-        editingEventId
-          ? startNewEdition
-            ? `¡Evento actualizado e iniciada la Edición #${currentEdition + 1}!`
-            : "¡Evento y configuración actualizados!"
-          : "¡Evento, precio y tabla creados!"
-      );
+      toast.success(editingEventId ? "¡Evento y calendario actualizados!" : "¡Evento, calendario y tabla creados!");
       queryClient.invalidateQueries({ queryKey: ["admin_events"] });
       queryClient.invalidateQueries({ queryKey: ["admin_events_filter_list"] });
       queryClient.invalidateQueries({ queryKey: ["admin_events_list"] });
@@ -837,20 +844,25 @@ export const EventManager = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div>
-                      <Label className="text-sm font-bold text-slate-900 mb-1.5 block">Fecha y Hora</Label>
+                      <Label className="text-sm font-bold text-slate-900 mb-1.5 block">Fecha y Hora Activa</Label>
                       <Input
                         type="datetime-local"
                         value={formData.fecha_evento}
                         onChange={(e) => {
                           const newVal = e.target.value;
                           setFormData((prev) => ({ ...prev, fecha_evento: newVal }));
-                          if (editingEventId) {
-                            const newKey = newVal ? newVal.slice(0, 10) : "";
-                            if (originalDateKey && newKey && newKey !== originalDateKey) {
-                              setStartNewEdition(true);
-                            } else if (newKey === originalDateKey) {
-                              setStartNewEdition(false);
-                            }
+                          if (newVal) {
+                            const isoVal = toColombiaISO(newVal) || newVal;
+                            const newKey = newVal.slice(0, 10);
+                            setScheduledDates((prev) => {
+                              const idx = prev.findIndex((s) => s.edicion === currentEdition);
+                              if (idx >= 0) {
+                                const copy = [...prev];
+                                copy[idx] = { ...copy[idx], fecha: isoVal };
+                                return copy;
+                              }
+                              return [...prev, { id: `${newKey}-${currentEdition}`, fecha: isoVal, edicion: currentEdition }];
+                            });
                           }
                         }}
                         className="bg-white border-slate-300 text-slate-900 h-11 text-sm rounded-xl"
@@ -867,33 +879,18 @@ export const EventManager = () => {
                     </div>
                   </div>
 
-                  {editingEventId && (
-                    <div
-                      className={`p-4 rounded-2xl border transition-all ${
-                        startNewEdition
-                          ? "bg-teal-50 border-teal-300"
-                          : "bg-slate-50 border-slate-200"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-4">
-                        <div className="space-y-1">
-                          <Label className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                            <RefreshCw className="w-4 h-4 text-teal-700" />
-                            {originalDateKey && formData.fecha_evento.slice(0, 10) !== originalDateKey
-                              ? `Nueva fecha detectada: iniciar Edición #${currentEdition + 1}`
-                              : `Edición actual #${currentEdition} — ¿Iniciar nueva edición (#${currentEdition + 1})?`}
-                          </Label>
-                          <p className="text-xs text-slate-600 leading-relaxed">
-                            Conserva los registros de fechas pasadas en el historial, pero separa los nuevos reportes y permite que las personas se inscriban otra vez sin borrar datos anteriores.
-                          </p>
-                        </div>
-                        <Switch
-                          checked={startNewEdition}
-                          onCheckedChange={setStartNewEdition}
-                        />
-                      </div>
-                    </div>
-                  )}
+                  <EventCalendarEditor
+                    scheduledDates={scheduledDates}
+                    activeEdicion={currentEdition}
+                    activeFechaEvento={formData.fecha_evento}
+                    autoAdvance={autoAdvance}
+                    onChange={({ scheduledDates: nextDates, activeEdicion: nextEd, activeFechaEvento: nextFecha, autoAdvance: nextAuto }) => {
+                      setScheduledDates(nextDates);
+                      setCurrentEdition(nextEd);
+                      setAutoAdvance(nextAuto);
+                      setFormData((prev) => ({ ...prev, fecha_evento: nextFecha }));
+                    }}
+                  />
 
                   {/* Imágenes Locales */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -1674,9 +1671,11 @@ export const EventManager = () => {
                         Gratis
                       </Badge>
                     )}
-                    <Badge variant="outline" className="border-teal-300 text-teal-900 bg-teal-50 font-bold">
-                      Ed. #{evt.edicion_actual || 1}
-                    </Badge>
+                    {Array.isArray(evt.fechas_programadas) && evt.fechas_programadas.length > 1 && (
+                      <Badge variant="outline" className="border-teal-300 text-teal-900 bg-teal-50 font-bold">
+                        📅 {evt.fechas_programadas.length} fechas
+                      </Badge>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -1733,10 +1732,30 @@ export const EventManager = () => {
                   <span className="bg-emerald-100 px-2 py-0.5 rounded font-semibold">URL:</span>
                   <span className="line-clamp-1">/eventos/{evt.slug}</span>
                 </div>
-                {evt.fecha_evento && (
-                  <div className="flex items-center gap-2">
-                    <Calendar className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                    <span>{formatEventDateTime(evt.fecha_evento).fullDateText || formatEventDateTime(evt.fecha_evento).eventDate}</span>
+                {(() => {
+                  const effective = resolveEffectiveEventState(evt);
+                  const displayFecha = effective.effectiveFecha || evt.fecha_evento;
+                  return displayFecha ? (
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      <span>{formatEventDateTime(displayFecha).fullDateText || formatEventDateTime(displayFecha).eventDate}</span>
+                    </div>
+                  ) : null;
+                })()}
+                {Array.isArray(evt.fechas_programadas) && evt.fechas_programadas.length > 1 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {evt.fechas_programadas.slice(0, 4).map((f) => (
+                      <span
+                        key={f.edicion}
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                          f.edicion === resolveEffectiveEventState(evt).effectiveEdicion
+                            ? "bg-teal-700 text-white"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {formatShortEventDate(f.fecha)}
+                      </span>
+                    ))}
                   </div>
                 )}
                 {evt.lugar_evento && (

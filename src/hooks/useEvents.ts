@@ -37,7 +37,7 @@ export function useEvents(onlyActive = true) {
         }
         throw error;
       }
-      return data as EventItem[];
+      return (data as unknown as EventItem[]) || [];
     },
   });
 }
@@ -58,7 +58,7 @@ export function useEventBySlug(slug?: string) {
         console.warn("Could not query events table by slug:", error);
       }
 
-      if (data) return data as EventItem;
+      if (data) return data as unknown as EventItem;
 
       // Fallback: If no event by slug, try getting single event_config
       const { data: cfg } = await supabase.from("event_config").select("*").limit(1).single();

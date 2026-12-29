@@ -23,6 +23,7 @@ import { WhatsAppChat, loadStoredChats, saveStoredChats, loadStoredMessagesMap, 
 import { ChatbotManager } from "@/components/admin/ChatbotManager";
 import { WhatsAppContacts, StoredContact } from "@/components/admin/WhatsAppContacts";
 import { EventManager } from "@/components/admin/EventManager";
+import { EventDateFilterBar } from "@/components/admin/EventDateFilterBar";
 import { UserManager } from "@/components/admin/UserManager";
 import { AuditorioManager } from "@/components/admin/AuditorioManager";
 import { MantenimientoMigracionModal } from "@/components/admin/MantenimientoMigracionModal";
@@ -38,7 +39,6 @@ import {
   resolveTargetEdition,
   applyDateRangeFilter,
   executeWithEditionFallback,
-  getEditionNumbersList,
   formatEditionLabel,
 } from "@/lib/edition-utils";
 import { toast } from "sonner";
@@ -64,7 +64,7 @@ function downloadCSV(content: string, filename: string) {
 }
 
 const HEADERS = [
-  "EVENTO", "EDICION", "NOMBRES", "APELLIDOS", "EDAD", "DOC_ID", "NUM_DOC",
+  "EVENTO", "FECHA_EVENTO_EDICION", "NOMBRES", "APELLIDOS", "EDAD", "DOC_ID", "NUM_DOC",
   "TELEFONO", "CORREO", "DIRECCION", "BARRIO", "FECHA_NACIMIENTO",
   "EST_CIVIL", "SEXO", "RED", "CDP", "INVITADO_POR", "ASISTIO", "FECHA_REGISTRO",
 ];
@@ -657,27 +657,30 @@ const AdminDashboard = () => {
     refresh();
   };
 
-  const getRow = (r: typeof data[0]) => [
-    (r as any).events?.nombre ?? eventsList.data?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General",
-    formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha),
-    r.nombres,
-    r.apellidos,
-    r.edad,
-    (r as any).catalog_tipo_documento?.nombre ?? "",
-    r.numero_documento,
-    r.telefono,
-    r.correo,
-    r.direccion,
-    r.barrio,
-    r.fecha_nacimiento,
-    (r as any).catalog_estado_civil?.nombre ?? "",
-    (r as any).catalog_sexo?.nombre ?? "",
-    (r as any).catalog_red?.nombre ?? "",
-    (r as any).catalog_cdp?.nombre ?? "",
-    r.nombre_invitador ?? "",
-    r.asistio ? "SÍ" : "NO",
-    new Date(r.created_at).toLocaleString("es-CO"),
-  ];
+  const getRow = (r: typeof data[0]) => {
+    const evtObj = eventsList.data?.find((e) => e.id === r.event_id);
+    return [
+      (r as any).events?.nombre ?? evtObj?.nombre ?? "Evento General",
+      formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha, evtObj?.fechas_programadas),
+      r.nombres,
+      r.apellidos,
+      r.edad,
+      (r as any).catalog_tipo_documento?.nombre ?? "",
+      r.numero_documento,
+      r.telefono,
+      r.correo,
+      r.direccion,
+      r.barrio,
+      r.fecha_nacimiento,
+      (r as any).catalog_estado_civil?.nombre ?? "",
+      (r as any).catalog_sexo?.nombre ?? "",
+      (r as any).catalog_red?.nombre ?? "",
+      (r as any).catalog_cdp?.nombre ?? "",
+      r.nombre_invitador ?? "",
+      r.asistio ? "SÍ" : "NO",
+      new Date(r.created_at).toLocaleString("es-CO"),
+    ];
+  };
 
   return (
     <div className="min-h-screen text-slate-900 font-sans bg-slate-50 selection:bg-teal-200 flex flex-col md:flex-row relative">
@@ -1128,7 +1131,7 @@ const AdminDashboard = () => {
                     Módulo Aislado del Evento: <span className="underline underline-offset-4 font-black">{selectedEventObj?.nombre}</span>
                     {targetEdition !== null && (
                       <span className="ml-2 bg-white/20 px-2 py-0.5 rounded-full text-[11px]">
-                        Edición #{targetEdition}
+                        📅 {formatEditionLabel(targetEdition, null, selectedEventObj?.fechas_programadas)}
                       </span>
                     )}
                   </span>
@@ -1157,50 +1160,18 @@ const AdminDashboard = () => {
                   ))}
                 </SelectContent>
               </Select>
-              {filterEvent !== "all" && (
-                <Select value={filterEdition} onValueChange={setFilterEdition}>
-                  <SelectTrigger className="w-52 bg-white border-teal-400 font-bold text-teal-950">
-                    <SelectValue placeholder="Edición del evento" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white border-teal-200">
-                    <SelectItem value="current">
-                      ✨ Edición Actual (#{selectedEventObj?.edicion_actual || 1})
-                    </SelectItem>
-                    {getEditionNumbersList(selectedEventObj?.edicion_actual || 1).map((edNum) => (
-                      <SelectItem key={edNum} value={String(edNum)}>
-                        📅 Edición #{edNum}
-                      </SelectItem>
-                    ))}
-                    <SelectItem value="all">📚 Todas las ediciones (Histórico)</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-              <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-md px-2 h-10">
-                <span className="text-[11px] font-bold text-emerald-800 whitespace-nowrap">Desde:</span>
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
-                />
-                <span className="text-[11px] font-bold text-emerald-800 whitespace-nowrap ml-1">Hasta:</span>
-                <input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
-                />
-                {(dateFrom || dateTo) && (
-                  <button
-                    type="button"
-                    onClick={() => { setDateFrom(""); setDateTo(""); }}
-                    className="text-xs text-red-600 font-bold px-1 hover:underline"
-                    title="Limpiar fechas"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
+              <EventDateFilterBar
+                filterEvent={filterEvent}
+                selectedEvent={selectedEventObj}
+                filterEdition={filterEdition}
+                onFilterEditionChange={setFilterEdition}
+                dateFrom={dateFrom}
+                dateTo={dateTo}
+                onDateRangeChange={(from, to) => {
+                  setDateFrom(from);
+                  setDateTo(to);
+                }}
+              />
               <Select value={filterRed} onValueChange={setFilterRed}>
                 <SelectTrigger className="w-44 bg-white border-emerald-300"><SelectValue placeholder="Filtrar por RED" /></SelectTrigger>
                 <SelectContent className="bg-white border-emerald-200">
@@ -1341,7 +1312,7 @@ const AdminDashboard = () => {
                               {eventsList.data?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General"}
                             </span>
                             <span className="bg-slate-700 text-teal-200 border border-teal-500/40 font-bold text-[10px] px-2 py-0.5 rounded-full">
-                              {formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha)}
+                              📅 {formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha, eventsList.data?.find((e) => e.id === r.event_id)?.fechas_programadas)}
                             </span>
                             {r.asistio
                               ? <span className="inline-flex items-center gap-1 bg-green-500 text-white text-xs px-2 py-0.5 rounded-full font-semibold shadow">

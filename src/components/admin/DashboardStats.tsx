@@ -4,12 +4,12 @@ import { supabase } from "@/integrations/supabase/client";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Users, UserCheck, Home, Network, AlertCircle, Filter, Sparkles } from "lucide-react";
 import { BannerCarousel } from "@/components/BannerCarousel";
+import { EventDateFilterBar } from "@/components/admin/EventDateFilterBar";
 import {
   fetchEventsWithEdition,
   resolveTargetEdition,
   applyDateRangeFilter,
   executeWithEditionFallback,
-  getEditionNumbersList,
 } from "@/lib/edition-utils";
 
 // ── Helpers ───────────────────────────────────────────────────────────
@@ -230,50 +230,18 @@ export function DashboardStats() {
             </SelectContent>
           </Select>
 
-          {filterEvent !== "all" && (
-            <Select value={filterEdition} onValueChange={setFilterEdition}>
-              <SelectTrigger className="w-full sm:w-52 bg-white border-teal-400 font-bold text-teal-950">
-                <SelectValue placeholder="Edición" />
-              </SelectTrigger>
-              <SelectContent className="bg-white border-teal-200">
-                <SelectItem value="current">
-                  ✨ Edición Actual (#{selectedEventObj?.edicion_actual || 1})
-                </SelectItem>
-                {getEditionNumbersList(selectedEventObj?.edicion_actual || 1).map((edNum) => (
-                  <SelectItem key={edNum} value={String(edNum)}>
-                    📅 Edición #{edNum}
-                  </SelectItem>
-                ))}
-                <SelectItem value="all">📚 Todas las ediciones</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-
-          <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-md px-2.5 h-10">
-            <span className="text-[11px] font-bold text-emerald-800">Desde:</span>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
-            />
-            <span className="text-[11px] font-bold text-emerald-800 ml-1">Hasta:</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
-            />
-            {(dateFrom || dateTo) && (
-              <button
-                type="button"
-                onClick={() => { setDateFrom(""); setDateTo(""); }}
-                className="text-xs text-red-600 font-bold px-1 hover:underline"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+          <EventDateFilterBar
+            filterEvent={filterEvent}
+            selectedEvent={selectedEventObj}
+            filterEdition={filterEdition}
+            onFilterEditionChange={setFilterEdition}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateRangeChange={(from, to) => {
+              setDateFrom(from);
+              setDateTo(to);
+            }}
+          />
         </div>
       </div>
 

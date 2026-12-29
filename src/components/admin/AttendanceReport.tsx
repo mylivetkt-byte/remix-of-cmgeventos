@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Users, Check, Clock, Download, ExternalLink, Filter, Sparkles } from "lucide-react";
 import { Loader2 } from "lucide-react";
+import { EventDateFilterBar } from "@/components/admin/EventDateFilterBar";
 import {
   fetchEventsWithEdition,
   resolveTargetEdition,
   applyDateRangeFilter,
   executeWithEditionFallback,
-  getEditionNumbersList,
   formatEditionLabel,
 } from "@/lib/edition-utils";
 
@@ -118,21 +118,24 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
 
   const exportCSV = () => {
     if (!all.length) return;
-    const headers = ["Evento", "Edición", "Nombres", "Apellidos", "Documento", "Teléfono", "Correo", "CDP", "RED", "Estado Asistencia", "Fecha Ingreso", "Estado Pago"];
-    const rows = all.map((r: any) => [
-      r.events?.nombre ?? events?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General",
-      formatEditionLabel(r.edicion_numero, r.edicion_fecha),
-      r.nombres,
-      r.apellidos,
-      r.numero_documento,
-      r.telefono,
-      r.correo || "",
-      r.catalog_cdp?.nombre ?? "",
-      r.catalog_red?.nombre ?? "",
-      r.asistio ? "ASISTIÓ" : "PENDIENTE",
-      r.fecha_asistencia ? new Date(r.fecha_asistencia).toLocaleString() : "",
-      r.estado_pago || "gratis",
-    ]);
+    const headers = ["Evento", "Fecha del Evento", "Nombres", "Apellidos", "Documento", "Teléfono", "Correo", "CDP", "RED", "Estado Asistencia", "Fecha Ingreso", "Estado Pago"];
+    const rows = all.map((r: any) => {
+      const evtObj = events?.find((e) => e.id === r.event_id);
+      return [
+        r.events?.nombre ?? evtObj?.nombre ?? "Evento General",
+        formatEditionLabel(r.edicion_numero, r.edicion_fecha, evtObj?.fechas_programadas),
+        r.nombres,
+        r.apellidos,
+        r.numero_documento,
+        r.telefono,
+        r.correo || "",
+        r.catalog_cdp?.nombre ?? "",
+        r.catalog_red?.nombre ?? "",
+        r.asistio ? "ASISTIÓ" : "PENDIENTE",
+        r.fecha_asistencia ? new Date(r.fecha_asistencia).toLocaleString() : "",
+        r.estado_pago || "gratis",
+      ];
+    });
 
     const csv = [headers.join(";"), ...rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";"))].join("\n");
     downloadCSV(csv, `reporte_asistencia_${selectedEventName}.csv`);
@@ -185,50 +188,18 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
             </SelectContent>
           </Select>
 
-          {filterEvent !== "all" && (
-            <Select value={filterEdition} onValueChange={setFilterEdition}>
-              <SelectTrigger className="w-full sm:w-56 bg-white border-teal-400 font-bold text-teal-950">
-                <SelectValue placeholder="Edición" />
-              </SelectTrigger>
-              <SelectContent className="bg-white border-teal-200">
-                <SelectItem value="current">
-                  ✨ Edición Actual (#{selectedEventObj?.edicion_actual || 1})
-                </SelectItem>
-                {getEditionNumbersList(selectedEventObj?.edicion_actual || 1).map((edNum) => (
-                  <SelectItem key={edNum} value={String(edNum)}>
-                    📅 Edición #{edNum}
-                  </SelectItem>
-                ))}
-                <SelectItem value="all">📚 Todas las ediciones</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-
-          <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-md px-2.5 h-10">
-            <span className="text-[11px] font-bold text-emerald-800">Desde:</span>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
-            />
-            <span className="text-[11px] font-bold text-emerald-800 ml-1">Hasta:</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
-            />
-            {(dateFrom || dateTo) && (
-              <button
-                type="button"
-                onClick={() => { setDateFrom(""); setDateTo(""); }}
-                className="text-xs text-red-600 font-bold px-1 hover:underline"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+          <EventDateFilterBar
+            filterEvent={filterEvent}
+            selectedEvent={selectedEventObj}
+            filterEdition={filterEdition}
+            onFilterEditionChange={setFilterEdition}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onDateRangeChange={(from, to) => {
+              setDateFrom(from);
+              setDateTo(to);
+            }}
+          />
         </div>
       </div>
 
@@ -299,7 +270,7 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
           <TableHeader>
             <TableRow className="bg-emerald-100/60 border-b border-emerald-200">
               <TableHead className="font-bold text-emerald-950">Evento</TableHead>
-              <TableHead className="font-bold text-emerald-950">Edición</TableHead>
+              <TableHead className="font-bold text-emerald-950">Fecha del Evento</TableHead>
               <TableHead className="font-bold text-emerald-950">Nombres</TableHead>
               <TableHead className="font-bold text-emerald-950">Apellidos</TableHead>
               <TableHead className="font-bold text-emerald-950">Documento</TableHead>
@@ -316,7 +287,7 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
                   {(r as any).events?.nombre ?? events?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General"}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-teal-800 font-semibold">
-                  {formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha)}
+                  {formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha, events?.find((e) => e.id === r.event_id)?.fechas_programadas)}
                 </TableCell>
                 <TableCell className="font-medium whitespace-nowrap text-emerald-950">{r.nombres}</TableCell>
                 <TableCell className="whitespace-nowrap text-emerald-950">{r.apellidos}</TableCell>
