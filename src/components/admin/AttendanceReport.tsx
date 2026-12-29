@@ -7,7 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Users, Check, Clock, Download, ExternalLink, Filter, Sparkles } from "lucide-react";
 import { Loader2 } from "lucide-react";
-import { EventItem } from "@/integrations/supabase/event-types";
+import {
+  fetchEventsWithEdition,
+  resolveTargetEdition,
+  applyDateRangeFilter,
+  executeWithEditionFallback,
+  getEditionNumbersList,
+  formatEditionLabel,
+} from "@/lib/edition-utils";
 
 function downloadCSV(content: string, filename: string) {
   const blob = new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8;" });
@@ -26,49 +33,76 @@ interface AttendanceReportProps {
 
 export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEventChange }: AttendanceReportProps = {}) {
   const [internalFilterEvent, setInternalFilterEvent] = useState<string>("all");
+  const [filterEdition, setFilterEdition] = useState<string>("current");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
 
   const filterEvent = externalFilterEvent !== undefined ? externalFilterEvent : internalFilterEvent;
   const setFilterEvent = (id: string) => {
     setInternalFilterEvent(id);
+    setFilterEdition("current");
     if (onFilterEventChange) onFilterEventChange(id);
   };
 
   const { data: events } = useQuery({
     queryKey: ["admin_events_list"],
-    queryFn: async () => {
-      const { data } = await supabase.from("events").select("id, nombre, slug").order("created_at", { ascending: false });
-      return (data as EventItem[]) || [];
-    },
+    queryFn: fetchEventsWithEdition,
   });
 
+  const selectedEventObj = events?.find((e) => e.id === filterEvent);
+  const targetEdition = resolveTargetEdition(filterEvent, filterEdition, events);
+
   const { data: attendees, isLoading } = useQuery({
-    queryKey: ["attendance_report", filterEvent],
+    queryKey: ["attendance_report", filterEvent, filterEdition, targetEdition, dateFrom, dateTo],
     queryFn: async () => {
-      let q = supabase
-        .from("registrations")
-        .select("id, event_id, nombres, apellidos, numero_documento, telefono, correo, asistio, fecha_asistencia, estado_pago, catalog_cdp(nombre), catalog_red(nombre)")
-        .order("fecha_asistencia", { ascending: false, nullsFirst: false });
+      const res = await executeWithEditionFallback(async (editionNum) => {
+        let q = supabase
+          .from("registrations")
+          .select("id, event_id, edicion_numero, edicion_fecha, nombres, apellidos, numero_documento, telefono, correo, asistio, fecha_asistencia, estado_pago, events(nombre), catalog_cdp(nombre), catalog_red(nombre)")
+          .order("fecha_asistencia", { ascending: false, nullsFirst: false });
 
-      if (filterEvent !== "all") {
-        q = q.eq("event_id", filterEvent);
+        if (filterEvent !== "all") {
+          q = q.eq("event_id", filterEvent);
+        }
+        if (editionNum !== null) {
+          q = q.eq("edicion_numero", editionNum);
+        }
+        q = applyDateRangeFilter(q, dateFrom, dateTo);
+        return await q;
+      }, targetEdition);
+
+      if (res.error) {
+        // Fallback extra si edicion_numero/edicion_fecha no existen en el select
+        let qLegacy = supabase
+          .from("registrations")
+          .select("id, event_id, nombres, apellidos, numero_documento, telefono, correo, asistio, fecha_asistencia, estado_pago, events(nombre), catalog_cdp(nombre), catalog_red(nombre)")
+          .order("fecha_asistencia", { ascending: false, nullsFirst: false });
+        if (filterEvent !== "all") qLegacy = qLegacy.eq("event_id", filterEvent);
+        qLegacy = applyDateRangeFilter(qLegacy, dateFrom, dateTo);
+        const legacyRes = await qLegacy;
+        if (legacyRes.error) throw legacyRes.error;
+        return legacyRes.data || [];
       }
-
-      const { data, error } = await q;
-      if (error) throw error;
-      return data;
+      return res.data || [];
     },
     refetchInterval: 10000,
   });
 
   const totalRegistrations = useQuery({
-    queryKey: ["total_registrations_report", filterEvent],
+    queryKey: ["total_registrations_report", filterEvent, filterEdition, targetEdition, dateFrom, dateTo],
     queryFn: async () => {
-      let q = supabase.from("registrations").select("*", { count: "exact", head: true });
-      if (filterEvent !== "all") {
-        q = q.eq("event_id", filterEvent);
-      }
-      const { count } = await q;
-      return count || 0;
+      const res = await executeWithEditionFallback(async (editionNum) => {
+        let q = supabase.from("registrations").select("*", { count: "exact", head: true });
+        if (filterEvent !== "all") {
+          q = q.eq("event_id", filterEvent);
+        }
+        if (editionNum !== null) {
+          q = q.eq("edicion_numero", editionNum);
+        }
+        q = applyDateRangeFilter(q, dateFrom, dateTo);
+        return await q;
+      }, targetEdition);
+      return res.count || 0;
     },
     refetchInterval: 10000,
   });
@@ -80,20 +114,21 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
 
   const selectedEventName = filterEvent === "all"
     ? "Todos_los_Eventos"
-    : events?.find((e) => e.id === filterEvent)?.nombre.replace(/\s+/g, "_") || "Evento";
+    : `${selectedEventObj?.nombre.replace(/\s+/g, "_") || "Evento"}${targetEdition !== null ? `_Ed${targetEdition}` : ""}`;
 
   const exportCSV = () => {
     if (!all.length) return;
-    const headers = ["Evento", "Nombres", "Apellidos", "Documento", "Teléfono", "Correo", "CDP", "RED", "Estado Asistencia", "Fecha Ingreso", "Estado Pago"];
-    const rows = all.map((r) => [
-      (r as any).events?.nombre ?? "Evento General",
+    const headers = ["Evento", "Edición", "Nombres", "Apellidos", "Documento", "Teléfono", "Correo", "CDP", "RED", "Estado Asistencia", "Fecha Ingreso", "Estado Pago"];
+    const rows = all.map((r: any) => [
+      r.events?.nombre ?? events?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General",
+      formatEditionLabel(r.edicion_numero, r.edicion_fecha),
       r.nombres,
       r.apellidos,
       r.numero_documento,
       r.telefono,
       r.correo || "",
-      (r as any).catalog_cdp?.nombre ?? "",
-      (r as any).catalog_red?.nombre ?? "",
+      r.catalog_cdp?.nombre ?? "",
+      r.catalog_red?.nombre ?? "",
       r.asistio ? "ASISTIÓ" : "PENDIENTE",
       r.fecha_asistencia ? new Date(r.fecha_asistencia).toLocaleString() : "",
       r.estado_pago || "gratis",
@@ -128,26 +163,73 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
         </div>
       )}
 
-      {/* Filtro de Evento Select */}
-      <div className="glass-card p-4 rounded-2xl border border-white/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+      {/* Filtro de Evento, Edición y Rango de Fechas */}
+      <div className="glass-card p-4 rounded-2xl border border-white/80 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-amber-600" />
-          <span className="text-sm font-bold text-emerald-900">Seleccionar Evento para Reporte de Asistencia:</span>
+          <span className="text-sm font-bold text-emerald-900">Filtrar Reporte de Asistencia:</span>
         </div>
 
-        <Select value={filterEvent} onValueChange={setFilterEvent}>
-          <SelectTrigger className="w-full sm:w-72 bg-white border-emerald-300 font-semibold text-emerald-950">
-            <SelectValue placeholder="Seleccionar Evento" />
-          </SelectTrigger>
-          <SelectContent className="bg-white border-emerald-200">
-            <SelectItem value="all">📊 Todos los Eventos</SelectItem>
-            {events?.map((evt) => (
-              <SelectItem key={evt.id} value={evt.id}>
-                {evt.nombre}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <Select value={filterEvent} onValueChange={setFilterEvent}>
+            <SelectTrigger className="w-full sm:w-60 bg-white border-emerald-300 font-semibold text-emerald-950">
+              <SelectValue placeholder="Seleccionar Evento" />
+            </SelectTrigger>
+            <SelectContent className="bg-white border-emerald-200">
+              <SelectItem value="all">📊 Todos los Eventos</SelectItem>
+              {events?.map((evt) => (
+                <SelectItem key={evt.id} value={evt.id}>
+                  {evt.nombre}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {filterEvent !== "all" && (
+            <Select value={filterEdition} onValueChange={setFilterEdition}>
+              <SelectTrigger className="w-full sm:w-56 bg-white border-teal-400 font-bold text-teal-950">
+                <SelectValue placeholder="Edición" />
+              </SelectTrigger>
+              <SelectContent className="bg-white border-teal-200">
+                <SelectItem value="current">
+                  ✨ Edición Actual (#{selectedEventObj?.edicion_actual || 1})
+                </SelectItem>
+                {getEditionNumbersList(selectedEventObj?.edicion_actual || 1).map((edNum) => (
+                  <SelectItem key={edNum} value={String(edNum)}>
+                    📅 Edición #{edNum}
+                  </SelectItem>
+                ))}
+                <SelectItem value="all">📚 Todas las ediciones</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-md px-2.5 h-10">
+            <span className="text-[11px] font-bold text-emerald-800">Desde:</span>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
+            />
+            <span className="text-[11px] font-bold text-emerald-800 ml-1">Hasta:</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => { setDateFrom(""); setDateTo(""); }}
+                className="text-xs text-red-600 font-bold px-1 hover:underline"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Stats cards */}
@@ -217,6 +299,7 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
           <TableHeader>
             <TableRow className="bg-emerald-100/60 border-b border-emerald-200">
               <TableHead className="font-bold text-emerald-950">Evento</TableHead>
+              <TableHead className="font-bold text-emerald-950">Edición</TableHead>
               <TableHead className="font-bold text-emerald-950">Nombres</TableHead>
               <TableHead className="font-bold text-emerald-950">Apellidos</TableHead>
               <TableHead className="font-bold text-emerald-950">Documento</TableHead>
@@ -230,7 +313,10 @@ export function AttendanceReport({ filterEvent: externalFilterEvent, onFilterEve
             {all.map((r) => (
               <TableRow key={r.id} className="hover:bg-emerald-50/50 border-b border-emerald-100">
                 <TableCell className="font-bold text-emerald-900 whitespace-nowrap">
-                  {(r as any).events?.nombre ?? "Evento General"}
+                  {(r as any).events?.nombre ?? events?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General"}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-teal-800 font-semibold">
+                  {formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha)}
                 </TableCell>
                 <TableCell className="font-medium whitespace-nowrap text-emerald-950">{r.nombres}</TableCell>
                 <TableCell className="whitespace-nowrap text-emerald-950">{r.apellidos}</TableCell>

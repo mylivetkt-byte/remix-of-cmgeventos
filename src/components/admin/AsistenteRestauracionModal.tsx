@@ -179,9 +179,33 @@ CREATE TABLE IF NOT EXISTS public.events (
   correo_remitente TEXT DEFAULT 'cmgeventos0@gmail.com',
   barrio_como_combo BOOLEAN DEFAULT false,
   invitado_obligatorio BOOLEAN DEFAULT false,
+  es_de_pago BOOLEAN DEFAULT false,
+  moneda TEXT DEFAULT 'COP',
+  instrucciones_pago TEXT,
+  requiere_comprobante BOOLEAN DEFAULT false,
+  enviar_whatsapp_checkin BOOLEAN DEFAULT false,
+  mensaje_whatsapp_checkin TEXT,
+  pdf_whatsapp_checkin_url TEXT,
+  mensaje_personalizado TEXT,
+  proteccion_datos TEXT,
+  bloques_orden JSONB DEFAULT '["mensaje","formulario","proteccion"]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Garantizar columnas si la tabla ya existía
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS es_de_pago BOOLEAN DEFAULT false;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS precio NUMERIC DEFAULT 0;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS moneda TEXT DEFAULT 'COP';
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS instrucciones_pago TEXT;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS requiere_comprobante BOOLEAN DEFAULT false;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS enviar_whatsapp_checkin BOOLEAN DEFAULT false;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS mensaje_whatsapp_checkin TEXT;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS pdf_whatsapp_checkin_url TEXT;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS mensaje_personalizado TEXT;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS proteccion_datos TEXT;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS bloques_orden JSONB DEFAULT '["mensaje","formulario","proteccion"]'::jsonb;
+
 
 CREATE TABLE IF NOT EXISTS public.event_field_configs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -190,13 +214,66 @@ CREATE TABLE IF NOT EXISTS public.event_field_configs (
   field_type TEXT NOT NULL,
   label TEXT NOT NULL,
   placeholder TEXT,
+  help_text TEXT,
   required BOOLEAN NOT NULL DEFAULT false,
   activo BOOLEAN NOT NULL DEFAULT true,
   orden INT NOT NULL DEFAULT 0,
+  options JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(event_id, field_key)
 );
+
+ALTER TABLE public.event_field_configs ADD COLUMN IF NOT EXISTS options JSONB;
+ALTER TABLE public.event_field_configs ADD COLUMN IF NOT EXISTS help_text TEXT;
+
+-- Función para crear automáticamente tabla dinámica de registro por evento
+CREATE OR REPLACE FUNCTION public.create_event_registration_table(event_slug TEXT)
+RETURNS VOID AS $$
+DECLARE
+  clean_table_name TEXT;
+BEGIN
+  clean_table_name := 'evento_' || regexp_replace(lower(event_slug), '[^a-z0-9_]', '_', 'g') || '_registrations';
+
+  EXECUTE format('
+    CREATE TABLE IF NOT EXISTS public.%I (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+      nombres TEXT NOT NULL,
+      apellidos TEXT NOT NULL,
+      correo TEXT NOT NULL,
+      telefono TEXT NOT NULL,
+      numero_documento TEXT NOT NULL,
+      tipo_documento_id UUID REFERENCES public.catalog_tipo_documento(id),
+      sexo_id UUID REFERENCES public.catalog_sexo(id),
+      fecha_nacimiento DATE NOT NULL,
+      edad INT NOT NULL,
+      direccion TEXT NOT NULL,
+      barrio TEXT NOT NULL,
+      estado_civil_id UUID REFERENCES public.catalog_estado_civil(id),
+      red_id UUID REFERENCES public.catalog_red(id),
+      cdp_id UUID REFERENCES public.catalog_cdp(id),
+      nombre_invitador TEXT,
+      pdf_url TEXT,
+      qr_code TEXT,
+      asistio BOOLEAN NOT NULL DEFAULT false,
+      fecha_asistencia TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;
+    DROP POLICY IF EXISTS "Public read" ON public.%I;
+    DROP POLICY IF EXISTS "Public insert" ON public.%I;
+    DROP POLICY IF EXISTS "Admin all" ON public.%I;
+
+    CREATE POLICY "Public read" ON public.%I FOR SELECT USING (true);
+    CREATE POLICY "Public insert" ON public.%I FOR INSERT WITH CHECK (true);
+    CREATE POLICY "Admin all" ON public.%I FOR ALL USING (true);
+  ', clean_table_name, clean_table_name, clean_table_name, clean_table_name, clean_table_name, clean_table_name, clean_table_name, clean_table_name);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
 
 -- ==============================================================================
 -- 4. REGISTROS DE PARTICIPANTES Y ASISTENCIA

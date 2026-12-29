@@ -124,11 +124,19 @@ const CheckIn = () => {
       scannerRef.current = null;
     }
 
-    const { data, error } = await supabase
+    let query = supabase
       .from("registrations")
       .select("id, event_id, nombres, apellidos, asistio, numero_documento, telefono")
       .eq("numero_documento", manualDoc.trim())
-      .maybeSingle();
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    if (selectedEventId !== "all") {
+      query = query.eq("event_id", selectedEventId);
+    }
+
+    const { data: rows, error } = await query;
+    const data = rows?.[0] || null;
 
     if (error || !data) {
       toast.error("No se encontró ningún registro con ese documento");

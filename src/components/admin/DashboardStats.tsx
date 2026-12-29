@@ -3,8 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Users, UserCheck, Home, Network, AlertCircle, Filter, Sparkles } from "lucide-react";
-import { EventItem } from "@/integrations/supabase/event-types";
 import { BannerCarousel } from "@/components/BannerCarousel";
+import {
+  fetchEventsWithEdition,
+  resolveTargetEdition,
+  applyDateRangeFilter,
+  executeWithEditionFallback,
+  getEditionNumbersList,
+} from "@/lib/edition-utils";
 
 // ── Helpers ───────────────────────────────────────────────────────────
 const COLORS = [
@@ -86,30 +92,37 @@ function StatCard({ icon, label, value, sub, color }: {
 // ── Componente Principal DashboardStats ──────────────────────────────
 export function DashboardStats() {
   const [filterEvent, setFilterEvent] = useState<string>("all");
+  const [filterEdition, setFilterEdition] = useState<string>("current");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
 
   const { data: events } = useQuery({
     queryKey: ["admin_events_dashboard_list"],
-    queryFn: async () => {
-      const { data } = await supabase.from("events").select("id, nombre, slug").order("created_at", { ascending: false });
-      return (data as EventItem[]) || [];
-    },
+    queryFn: fetchEventsWithEdition,
   });
 
+  const selectedEventObj = events?.find((e) => e.id === filterEvent);
+  const targetEdition = resolveTargetEdition(filterEvent, filterEdition, events);
+
   const { data, isLoading } = useQuery({
-    queryKey: ["dashboard_stats", filterEvent],
+    queryKey: ["dashboard_stats", filterEvent, filterEdition, targetEdition, dateFrom, dateTo],
     queryFn: async () => {
-      let qRegs = supabase.from("registrations").select(`
-        id, event_id, asistio, nombre_invitador,
-        catalog_cdp(nombre),
-        catalog_red(nombre)
-      `);
-
-      if (filterEvent !== "all") {
-        qRegs = qRegs.eq("event_id", filterEvent);
-      }
-
       const [regsRes, cdpsRes, redsRes] = await Promise.all([
-        qRegs,
+        executeWithEditionFallback(async (editionNum) => {
+          let qRegs = supabase.from("registrations").select(`
+            id, event_id, asistio, nombre_invitador,
+            catalog_cdp(nombre),
+            catalog_red(nombre)
+          `);
+          if (filterEvent !== "all") {
+            qRegs = qRegs.eq("event_id", filterEvent);
+          }
+          if (editionNum !== null) {
+            qRegs = qRegs.eq("edicion_numero", editionNum);
+          }
+          qRegs = applyDateRangeFilter(qRegs, dateFrom, dateTo);
+          return await qRegs;
+        }, targetEdition),
         supabase.from("catalog_cdp").select("id, nombre").eq("activo", true),
         supabase.from("catalog_red").select("id, nombre").eq("activo", true),
       ]);
@@ -201,10 +214,10 @@ export function DashboardStats() {
           <p className="text-xs text-slate-500 font-medium mt-0.5">Estadísticas en tiempo real actualizadas cada 30 segundos</p>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <Filter className="w-4 h-4 text-amber-600 shrink-0" />
-          <Select value={filterEvent} onValueChange={setFilterEvent}>
-            <SelectTrigger className="w-full sm:w-72 bg-white border-emerald-300 font-bold text-emerald-950">
+          <Select value={filterEvent} onValueChange={(v) => { setFilterEvent(v); setFilterEdition("current"); }}>
+            <SelectTrigger className="w-full sm:w-60 bg-white border-emerald-300 font-bold text-emerald-950">
               <SelectValue placeholder="Filtrar por Evento" />
             </SelectTrigger>
             <SelectContent className="bg-white border-emerald-200">
@@ -216,6 +229,51 @@ export function DashboardStats() {
               ))}
             </SelectContent>
           </Select>
+
+          {filterEvent !== "all" && (
+            <Select value={filterEdition} onValueChange={setFilterEdition}>
+              <SelectTrigger className="w-full sm:w-52 bg-white border-teal-400 font-bold text-teal-950">
+                <SelectValue placeholder="Edición" />
+              </SelectTrigger>
+              <SelectContent className="bg-white border-teal-200">
+                <SelectItem value="current">
+                  ✨ Edición Actual (#{selectedEventObj?.edicion_actual || 1})
+                </SelectItem>
+                {getEditionNumbersList(selectedEventObj?.edicion_actual || 1).map((edNum) => (
+                  <SelectItem key={edNum} value={String(edNum)}>
+                    📅 Edición #{edNum}
+                  </SelectItem>
+                ))}
+                <SelectItem value="all">📚 Todas las ediciones</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+
+          <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-md px-2.5 h-10">
+            <span className="text-[11px] font-bold text-emerald-800">Desde:</span>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
+            />
+            <span className="text-[11px] font-bold text-emerald-800 ml-1">Hasta:</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => { setDateFrom(""); setDateTo(""); }}
+                className="text-xs text-red-600 font-bold px-1 hover:underline"
+              >
+                ✕
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

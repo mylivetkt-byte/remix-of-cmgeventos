@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Plus, Calendar, MapPin, CheckCircle2, XCircle, ExternalLink, Sparkles, Pencil, Trash2, Upload, Image as ImageIcon, Settings2, Mail, MessageSquare, ListChecks, DollarSign, CreditCard, ArrowUp, ArrowDown, GripVertical, X, Check, ListPlus, RefreshCw } from "lucide-react";
-import { toDateTimeLocalInput, formatEventDateTime, toColombiaISO } from "@/lib/date-utils";
+import { toDateTimeLocalInput, formatEventDateTime, toColombiaISO, getColombiaDateKey } from "@/lib/date-utils";
 
 interface CustomField {
   key: string;
@@ -51,6 +51,9 @@ export const EventManager = () => {
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
+  const [currentEdition, setCurrentEdition] = useState<number>(1);
+  const [originalDateKey, setOriginalDateKey] = useState<string>("");
+  const [startNewEdition, setStartNewEdition] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"general" | "campos" | "pago" | "sistema">("general");
   const [dragBlockIdx, setDragBlockIdx] = useState<number | null>(null);
 
@@ -171,6 +174,9 @@ export const EventManager = () => {
 
   const resetForm = () => {
     setEditingEventId(null);
+    setCurrentEdition(1);
+    setOriginalDateKey("");
+    setStartNewEdition(false);
     setLogoPreview(null);
     setBannerPreview(null);
     setActiveTab("general");
@@ -236,10 +242,12 @@ export const EventManager = () => {
 
   const handleEditClick = async (evt: EventItem) => {
     setEditingEventId(evt.id);
+    setCurrentEdition(evt.edicion_actual ?? 1);
+    const dateVal = toDateTimeLocalInput(evt.fecha_evento);
+    setOriginalDateKey(getColombiaDateKey(evt.fecha_evento));
+    setStartNewEdition(false);
     setLogoPreview(evt.logo_url || null);
     setBannerPreview(evt.banner_url || null);
-
-    const dateVal = toDateTimeLocalInput(evt.fecha_evento);
 
     setFormData({
       nombre: evt.nombre || "",
@@ -519,6 +527,7 @@ export const EventManager = () => {
         mensaje_personalizado: data.mensaje_personalizado || null,
         proteccion_datos: data.proteccion_datos || null,
         bloques_orden: data.bloques_orden,
+        edicion_actual: editingEventId ? (startNewEdition ? currentEdition + 1 : currentEdition) : 1,
       };
 
       let targetEventId = editingEventId;
@@ -541,7 +550,7 @@ export const EventManager = () => {
         let currentPayload = { ...fullPayload };
         let attempts = 0;
 
-        while (attempts < 6 && lastErr && lastErr.message && lastErr.message.includes("Could not find the")) {
+        while (attempts < 15 && lastErr && lastErr.message && lastErr.message.includes("Could not find the")) {
           attempts++;
           const match = lastErr.message.match(/Could not find the '([^']+)' column/);
           if (match && match[1] && currentPayload[match[1]] !== undefined) {
@@ -580,7 +589,16 @@ export const EventManager = () => {
         });
 
         if (configsToInsert.length > 0) {
-          await supabase.from("event_field_configs").insert(configsToInsert as any);
+          const { error: insErr } = await supabase.from("event_field_configs").insert(configsToInsert as any);
+          if (insErr) {
+            console.warn("Aviso al guardar campos, reintentando con campos base:", insErr);
+            const fallbackConfigs = configsToInsert.map(({ options, help_text, ...rest }: any) => rest);
+            const { error: retryErr } = await supabase.from("event_field_configs").insert(fallbackConfigs as any);
+            if (retryErr) {
+              console.error("Error definitivo al guardar configuración de campos:", retryErr);
+              throw retryErr;
+            }
+          }
         }
       }
 
@@ -591,9 +609,19 @@ export const EventManager = () => {
       }
     },
     onSuccess: () => {
-      toast.success(editingEventId ? "¡Evento y configuración actualizados!" : "¡Evento, precio y tabla creados!");
+      toast.success(
+        editingEventId
+          ? startNewEdition
+            ? `¡Evento actualizado e iniciada la Edición #${currentEdition + 1}!`
+            : "¡Evento y configuración actualizados!"
+          : "¡Evento, precio y tabla creados!"
+      );
       queryClient.invalidateQueries({ queryKey: ["admin_events"] });
+      queryClient.invalidateQueries({ queryKey: ["admin_events_filter_list"] });
+      queryClient.invalidateQueries({ queryKey: ["admin_events_list"] });
+      queryClient.invalidateQueries({ queryKey: ["admin_events_dashboard_list"] });
       queryClient.invalidateQueries({ queryKey: ["events"] });
+      queryClient.invalidateQueries({ queryKey: ["event"] });
       setIsDialogOpen(false);
       resetForm();
     },
@@ -813,7 +841,18 @@ export const EventManager = () => {
                       <Input
                         type="datetime-local"
                         value={formData.fecha_evento}
-                        onChange={(e) => setFormData((prev) => ({ ...prev, fecha_evento: e.target.value }))}
+                        onChange={(e) => {
+                          const newVal = e.target.value;
+                          setFormData((prev) => ({ ...prev, fecha_evento: newVal }));
+                          if (editingEventId) {
+                            const newKey = newVal ? newVal.slice(0, 10) : "";
+                            if (originalDateKey && newKey && newKey !== originalDateKey) {
+                              setStartNewEdition(true);
+                            } else if (newKey === originalDateKey) {
+                              setStartNewEdition(false);
+                            }
+                          }
+                        }}
                         className="bg-white border-slate-300 text-slate-900 h-11 text-sm rounded-xl"
                       />
                     </div>
@@ -827,6 +866,34 @@ export const EventManager = () => {
                       />
                     </div>
                   </div>
+
+                  {editingEventId && (
+                    <div
+                      className={`p-4 rounded-2xl border transition-all ${
+                        startNewEdition
+                          ? "bg-teal-50 border-teal-300"
+                          : "bg-slate-50 border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <Label className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                            <RefreshCw className="w-4 h-4 text-teal-700" />
+                            {originalDateKey && formData.fecha_evento.slice(0, 10) !== originalDateKey
+                              ? `Nueva fecha detectada: iniciar Edición #${currentEdition + 1}`
+                              : `Edición actual #${currentEdition} — ¿Iniciar nueva edición (#${currentEdition + 1})?`}
+                          </Label>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Conserva los registros de fechas pasadas en el historial, pero separa los nuevos reportes y permite que las personas se inscriban otra vez sin borrar datos anteriores.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={startNewEdition}
+                          onCheckedChange={setStartNewEdition}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Imágenes Locales */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -1607,6 +1674,9 @@ export const EventManager = () => {
                         Gratis
                       </Badge>
                     )}
+                    <Badge variant="outline" className="border-teal-300 text-teal-900 bg-teal-50 font-bold">
+                      Ed. #{evt.edicion_actual || 1}
+                    </Badge>
                   </div>
 
                   <div className="flex items-center gap-2">

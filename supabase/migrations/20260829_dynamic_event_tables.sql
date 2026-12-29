@@ -12,6 +12,8 @@ BEGIN
     CREATE TABLE IF NOT EXISTS public.%I (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+      edicion_numero INT NOT NULL DEFAULT 1,
+      edicion_fecha TEXT,
       nombres TEXT NOT NULL,
       apellidos TEXT NOT NULL,
       correo TEXT NOT NULL,

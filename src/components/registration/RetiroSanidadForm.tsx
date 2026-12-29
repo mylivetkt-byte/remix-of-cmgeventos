@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { getColombiaDateKey } from "@/lib/date-utils";
 import { Loader2, HeartHandshake, ShieldCheck } from "lucide-react";
 import { Label } from "@/components/ui/label";
 
@@ -71,10 +72,12 @@ function calcAge(day: string, month: string, year: string): number | null {
 
 interface Props {
   eventId?: string;
+  edicionActual?: number;
+  eventFecha?: string | null;
   onSuccess: (data: { nombres: string; pdfUrl: string | null; registrationId: string }) => void;
 }
 
-export function RetiroSanidadForm({ eventId, onSuccess }: Props) {
+export function RetiroSanidadForm({ eventId, edicionActual = 1, eventFecha, onSuccess }: Props) {
   const [form, setForm] = useState<FormData>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -144,9 +147,12 @@ export function RetiroSanidadForm({ eventId, onSuccess }: Props) {
     setSubmitting(true);
     try {
       const fechaNacimiento = `${form.birthYear}-${form.birthMonth.padStart(2, "0")}-${form.birthDay.padStart(2, "0")}`;
+      const edicionFecha = getColombiaDateKey(eventFecha) || new Date().toISOString().slice(0, 10);
 
-      const payload = {
+      const payload: any = {
         event_id: eventId || null,
+        edicion_numero: edicionActual,
+        edicion_fecha: edicionFecha,
         correo: form.correo.trim().toLowerCase(),
         nombres: form.nombres.trim(),
         primer_apellido: form.primer_apellido.trim(),
@@ -169,16 +175,27 @@ export function RetiroSanidadForm({ eventId, onSuccess }: Props) {
         iglesia_cobertura: form.iglesia_cobertura.trim() || null,
       };
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("retiro_sanidad_registrations")
         .insert(payload)
         .select()
         .single();
 
+      if (error && (error.message?.includes("edicion_numero") || error.message?.includes("edicion_fecha"))) {
+        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyPayload } = payload;
+        const retryRes = await supabase
+          .from("retiro_sanidad_registrations")
+          .insert(legacyPayload)
+          .select()
+          .single();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
+
       if (error) {
         if (error.code === "23505" || error.message?.includes("duplicate key") || error.message?.includes("unique constraint")) {
-          toast.error("⚠️ Ya te encuentras inscrito al Retiro con este tipo y número de documento.");
-          setErrors({ numero_documento: "Documento ya registrado" });
+          toast.error("⚠️ Ya te encuentras inscrito en esta fecha/edición del Retiro con este tipo y número de documento.");
+          setErrors({ numero_documento: "Documento ya registrado en esta edición" });
         } else {
           toast.error("Error al registrar: " + error.message);
         }
@@ -190,26 +207,30 @@ export function RetiroSanidadForm({ eventId, onSuccess }: Props) {
         .join(" ");
       const attendeeFullName = `${form.nombres.trim()} ${attendeeApellidos}`.trim();
 
-      await supabase.from("registrations").upsert(
-        {
-          event_id: eventId || null,
-          nombres: form.nombres.trim(),
-          apellidos: attendeeApellidos,
-          correo: form.correo.trim().toLowerCase(),
-          telefono: form.celular.trim(),
-          numero_documento: form.numero_documento.trim(),
-          tipo_documento_id: form.tipo_documento_id,
-          sexo_id: form.sexo_id,
-          fecha_nacimiento: fechaNacimiento,
-          edad: age!,
-          direccion: form.direccion.trim(),
-          barrio: form.barrio.trim(),
-          estado_civil_id: form.estado_civil_id,
-          red_id: form.red_id,
-          cdp_id: form.cdp_id,
-        },
-        { onConflict: "tipo_documento_id,numero_documento" }
-      );
+      const regPayload: any = {
+        event_id: eventId || null,
+        edicion_numero: edicionActual,
+        edicion_fecha: edicionFecha,
+        nombres: form.nombres.trim(),
+        apellidos: attendeeApellidos,
+        correo: form.correo.trim().toLowerCase(),
+        telefono: form.celular.trim(),
+        numero_documento: form.numero_documento.trim(),
+        tipo_documento_id: form.tipo_documento_id,
+        sexo_id: form.sexo_id,
+        fecha_nacimiento: fechaNacimiento,
+        edad: age!,
+        direccion: form.direccion.trim(),
+        barrio: form.barrio.trim(),
+        estado_civil_id: form.estado_civil_id,
+        red_id: form.red_id,
+        cdp_id: form.cdp_id,
+      };
+      const { error: regInsertErr } = await supabase.from("registrations").insert(regPayload);
+      if (regInsertErr && (regInsertErr.message?.includes("edicion_numero") || regInsertErr.message?.includes("edicion_fecha"))) {
+        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyRegPayload } = regPayload;
+        await supabase.from("registrations").insert(legacyRegPayload);
+      }
 
       toast.success("¡Inscripción exitosa al Retiro!");
 

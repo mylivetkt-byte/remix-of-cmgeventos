@@ -11,6 +11,7 @@ export interface EventItem {
   color_secundario?: string | null;
   activo: boolean;
   requiere_checkin: boolean;
+  edicion_actual?: number | null;
   asunto_correo?: string | null;
   mensaje_correo?: string | null;
   mensaje_whatsapp?: string | null;

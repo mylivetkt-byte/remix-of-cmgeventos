@@ -33,6 +33,14 @@ import { useCatalog } from "@/hooks/useCatalogs";
 import { sendCheckInWhatsAppNotification } from "@/lib/whatsapp-bot";
 import { formatEventDateTime, formatFullName } from "@/lib/date-utils";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import {
+  fetchEventsWithEdition,
+  resolveTargetEdition,
+  applyDateRangeFilter,
+  executeWithEditionFallback,
+  getEditionNumbersList,
+  formatEditionLabel,
+} from "@/lib/edition-utils";
 import { toast } from "sonner";
 
 type Tab = "dashboard" | "eventos" | "registros" | "asistencia" | "catalogos" | "casas_de_paz" | "whatsapp" | "usuarios" | "crm" | "chat" | "contactos" | "chatbot" | "auditorio";
@@ -56,7 +64,7 @@ function downloadCSV(content: string, filename: string) {
 }
 
 const HEADERS = [
-  "EVENTO", "NOMBRES", "APELLIDOS", "EDAD", "DOC_ID", "NUM_DOC",
+  "EVENTO", "EDICION", "NOMBRES", "APELLIDOS", "EDAD", "DOC_ID", "NUM_DOC",
   "TELEFONO", "CORREO", "DIRECCION", "BARRIO", "FECHA_NACIMIENTO",
   "EST_CIVIL", "SEXO", "RED", "CDP", "INVITADO_POR", "ASISTIO", "FECHA_REGISTRO",
 ];
@@ -81,6 +89,9 @@ const AdminDashboard = () => {
   const [currentRole, setCurrentRole] = useState<UserRole>("super_admin");
   const [search, setSearch] = useState("");
   const [filterEvent, setFilterEvent] = useState<string>("all");
+  const [filterEdition, setFilterEdition] = useState<string>("current");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
   const [filterRed, setFilterRed] = useState<string>("all");
   const [filterCdp, setFilterCdp] = useState<string>("all");
   const [filterPayment, setFilterPayment] = useState<string>("all");
@@ -212,27 +223,37 @@ const AdminDashboard = () => {
 
   const eventsList = useQuery({
     queryKey: ["admin_events_filter_list"],
-    queryFn: async () => {
-      const { data } = await supabase.from("events").select("id, nombre, slug").order("created_at", { ascending: false });
-      return data || [];
-    },
+    queryFn: fetchEventsWithEdition,
   });
 
+  const handleEventFilterChange = (newEventId: string) => {
+    setFilterEvent(newEventId);
+    setFilterEdition("current");
+  };
+
+  const selectedEventObj = eventsList.data?.find((e) => e.id === filterEvent);
+  const targetEdition = resolveTargetEdition(filterEvent, filterEdition, eventsList.data);
+
   const registrations = useQuery({
-    queryKey: ["admin_registrations", search, filterEvent, filterRed, filterCdp, filterPayment],
+    queryKey: ["admin_registrations", search, filterEvent, filterEdition, targetEdition, dateFrom, dateTo, filterRed, filterCdp, filterPayment],
     queryFn: async () => {
-      let q = supabase.from("registrations").select(`
-        *, catalog_tipo_documento(nombre), catalog_estado_civil(nombre),
-        catalog_sexo(nombre), catalog_cdp(nombre), catalog_red(nombre)
-      `).order("created_at", { ascending: false });
-      if (search) q = q.or(`nombres.ilike.%${search}%,apellidos.ilike.%${search}%,numero_documento.ilike.%${search}%,correo.ilike.%${search}%`);
-      if (filterEvent !== "all") q = q.eq("event_id", filterEvent);
-      if (filterRed !== "all") q = q.eq("red_id", filterRed);
-      if (filterCdp !== "all") q = q.eq("cdp_id", filterCdp);
-      if (filterPayment !== "all") q = q.eq("estado_pago", filterPayment);
-      const { data, error } = await q;
-      if (error) throw error;
-      return data;
+      const res = await executeWithEditionFallback(async (editionNum) => {
+        let q = supabase.from("registrations").select(`
+          *, events(nombre), catalog_tipo_documento(nombre), catalog_estado_civil(nombre),
+          catalog_sexo(nombre), catalog_cdp(nombre), catalog_red(nombre)
+        `).order("created_at", { ascending: false });
+        if (search) q = q.or(`nombres.ilike.%${search}%,apellidos.ilike.%${search}%,numero_documento.ilike.%${search}%,correo.ilike.%${search}%`);
+        if (filterEvent !== "all") q = q.eq("event_id", filterEvent);
+        if (editionNum !== null) q = q.eq("edicion_numero", editionNum);
+        q = applyDateRangeFilter(q, dateFrom, dateTo);
+        if (filterRed !== "all") q = q.eq("red_id", filterRed);
+        if (filterCdp !== "all") q = q.eq("cdp_id", filterCdp);
+        if (filterPayment !== "all") q = q.eq("estado_pago", filterPayment);
+        return await q;
+      }, targetEdition);
+
+      if (res.error) throw res.error;
+      return res.data || [];
     },
   });
 
@@ -248,22 +269,26 @@ const AdminDashboard = () => {
     refresh();
   };
 
-  // Eliminar registros (delimitado por evento si hay un evento seleccionado)
+  // Eliminar registros (delimitado por evento y edición si hay un evento seleccionado)
   const deleteAll = async () => {
-    let q = supabase.from("registrations").delete();
-    if (filterEvent !== "all") {
-      q = q.eq("event_id", filterEvent);
-    } else {
-      q = q.neq("id", "00000000-0000-0000-0000-000000000000");
-    }
+    const res = await executeWithEditionFallback(async (editionNum) => {
+      let q = supabase.from("registrations").delete();
+      if (filterEvent !== "all") {
+        q = q.eq("event_id", filterEvent);
+        if (editionNum !== null) q = q.eq("edicion_numero", editionNum);
+      } else {
+        q = q.neq("id", "00000000-0000-0000-0000-000000000000");
+      }
+      q = applyDateRangeFilter(q, dateFrom, dateTo);
+      return await q;
+    }, targetEdition);
 
-    const { error } = await q;
-    if (error) { toast.error("Error al eliminar: " + error.message); return; }
+    if (res.error) { toast.error("Error al eliminar: " + res.error.message); return; }
 
-    const activeEvtName = eventsList.data?.find((e) => e.id === filterEvent)?.nombre;
+    const activeEvtName = selectedEventObj?.nombre;
     toast.success(
       filterEvent !== "all"
-        ? `Registros del evento "${activeEvtName}" eliminados con éxito`
+        ? `Registros de "${activeEvtName}"${targetEdition !== null ? ` (Edición #${targetEdition})` : ""} eliminados con éxito`
         : "Todos los registros de todos los eventos eliminados"
     );
     refresh();
@@ -633,7 +658,8 @@ const AdminDashboard = () => {
   };
 
   const getRow = (r: typeof data[0]) => [
-    (r as any).events?.nombre ?? "Evento General",
+    (r as any).events?.nombre ?? eventsList.data?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General",
+    formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha),
     r.nombres,
     r.apellidos,
     r.edad,
@@ -750,7 +776,7 @@ const AdminDashboard = () => {
                       <button
                         onClick={() => {
                           setTab("registros");
-                          setFilterEvent("all");
+                          handleEventFilterChange("all");
                           setMobileMenuOpen(false);
                         }}
                         className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
@@ -769,7 +795,7 @@ const AdminDashboard = () => {
                             key={evt.id}
                             onClick={() => {
                               setTab("registros");
-                              setFilterEvent(evt.id);
+                              handleEventFilterChange(evt.id);
                               setMobileMenuOpen(false);
                             }}
                             className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-between gap-1.5 ${
@@ -1087,7 +1113,7 @@ const AdminDashboard = () => {
         {tab === "eventos" && <div className="animate-fade-in pb-8"><EventManager /></div>}
         {tab === "asistencia" && (
           <div className="animate-fade-in pb-8">
-            <AttendanceReport filterEvent={filterEvent} onFilterEventChange={setFilterEvent} />
+            <AttendanceReport filterEvent={filterEvent} onFilterEventChange={handleEventFilterChange} />
           </div>
         )}
 
@@ -1099,10 +1125,15 @@ const AdminDashboard = () => {
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
                   <span className="text-xs sm:text-sm font-extrabold">
-                    Módulo Aislado del Evento: <span className="underline underline-offset-4 font-black">{eventsList.data?.find((e) => e.id === filterEvent)?.nombre}</span>
+                    Módulo Aislado del Evento: <span className="underline underline-offset-4 font-black">{selectedEventObj?.nombre}</span>
+                    {targetEdition !== null && (
+                      <span className="ml-2 bg-white/20 px-2 py-0.5 rounded-full text-[11px]">
+                        Edición #{targetEdition}
+                      </span>
+                    )}
                   </span>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setFilterEvent("all")} className="text-white hover:bg-teal-800 text-xs font-bold px-3 py-1 rounded-xl">
+                <Button variant="ghost" size="sm" onClick={() => handleEventFilterChange("all")} className="text-white hover:bg-teal-800 text-xs font-bold px-3 py-1 rounded-xl">
                   ✕ Ver Todos los Registros
                 </Button>
               </div>
@@ -1115,7 +1146,7 @@ const AdminDashboard = () => {
                 <Input placeholder="Buscar por nombre, documento, correo..." value={search}
                   onChange={(e) => setSearch(e.target.value)} className="pl-9 bg-white border-emerald-300" />
               </div>
-              <Select value={filterEvent} onValueChange={setFilterEvent}>
+              <Select value={filterEvent} onValueChange={handleEventFilterChange}>
                 <SelectTrigger className="w-52 bg-white border-emerald-300 font-bold text-emerald-950">
                   <SelectValue placeholder="Filtrar por Evento" />
                 </SelectTrigger>
@@ -1126,6 +1157,50 @@ const AdminDashboard = () => {
                   ))}
                 </SelectContent>
               </Select>
+              {filterEvent !== "all" && (
+                <Select value={filterEdition} onValueChange={setFilterEdition}>
+                  <SelectTrigger className="w-52 bg-white border-teal-400 font-bold text-teal-950">
+                    <SelectValue placeholder="Edición del evento" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-white border-teal-200">
+                    <SelectItem value="current">
+                      ✨ Edición Actual (#{selectedEventObj?.edicion_actual || 1})
+                    </SelectItem>
+                    {getEditionNumbersList(selectedEventObj?.edicion_actual || 1).map((edNum) => (
+                      <SelectItem key={edNum} value={String(edNum)}>
+                        📅 Edición #{edNum}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value="all">📚 Todas las ediciones (Histórico)</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+              <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-md px-2 h-10">
+                <span className="text-[11px] font-bold text-emerald-800 whitespace-nowrap">Desde:</span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
+                />
+                <span className="text-[11px] font-bold text-emerald-800 whitespace-nowrap ml-1">Hasta:</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="text-xs font-semibold text-slate-800 bg-transparent outline-none"
+                />
+                {(dateFrom || dateTo) && (
+                  <button
+                    type="button"
+                    onClick={() => { setDateFrom(""); setDateTo(""); }}
+                    className="text-xs text-red-600 font-bold px-1 hover:underline"
+                    title="Limpiar fechas"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
               <Select value={filterRed} onValueChange={setFilterRed}>
                 <SelectTrigger className="w-44 bg-white border-emerald-300"><SelectValue placeholder="Filtrar por RED" /></SelectTrigger>
                 <SelectContent className="bg-white border-emerald-200">
@@ -1264,6 +1339,9 @@ const AdminDashboard = () => {
                             <span className="font-bold text-base text-white">{r.nombres} {r.apellidos}</span>
                             <span className="bg-amber-400/90 text-slate-950 font-extrabold text-[11px] px-2.5 py-0.5 rounded-full shadow-sm">
                               {eventsList.data?.find((e) => e.id === r.event_id)?.nombre ?? "Evento General"}
+                            </span>
+                            <span className="bg-slate-700 text-teal-200 border border-teal-500/40 font-bold text-[10px] px-2 py-0.5 rounded-full">
+                              {formatEditionLabel((r as any).edicion_numero, (r as any).edicion_fecha)}
                             </span>
                             {r.asistio
                               ? <span className="inline-flex items-center gap-1 bg-green-500 text-white text-xs px-2 py-0.5 rounded-full font-semibold shadow">

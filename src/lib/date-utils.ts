@@ -176,3 +176,14 @@ export function formatFullName(nombres?: string | null, apellidos?: string | nul
   
   return parts.join(" ") || "Asistente";
 }
+
+/**
+ * Extrae la fecha YYYY-MM-DD en zona horaria de Colombia (America/Bogota) para identificar ediciones.
+ */
+export function getColombiaDateKey(dateStr?: string | null): string {
+  const inputVal = toDateTimeLocalInput(dateStr);
+  if (inputVal && inputVal.length >= 10) {
+    return inputVal.slice(0, 10);
+  }
+  return "";
+}

@@ -1500,6 +1500,7 @@ export type Database = {
           correo_remitente: string
           created_at: string
           descripcion: string | null
+          edicion_actual: number
           enviar_whatsapp_checkin: boolean
           es_de_pago: boolean | null
           fecha: string | null
@@ -1536,6 +1537,7 @@ export type Database = {
           correo_remitente?: string
           created_at?: string
           descripcion?: string | null
+          edicion_actual?: number
           enviar_whatsapp_checkin?: boolean
           es_de_pago?: boolean | null
           fecha?: string | null
@@ -1572,6 +1574,7 @@ export type Database = {
           correo_remitente?: string
           created_at?: string
           descripcion?: string | null
+          edicion_actual?: number
           enviar_whatsapp_checkin?: boolean
           es_de_pago?: boolean | null
           fecha?: string | null
@@ -1610,6 +1613,8 @@ export type Database = {
           created_at: string
           direccion: string
           edad: number
+          edicion_fecha: string | null
+          edicion_numero: number
           estado_civil_id: string
           estado_pago: string | null
           event_id: string | null
@@ -1640,6 +1645,8 @@ export type Database = {
           created_at?: string
           direccion: string
           edad: number
+          edicion_fecha?: string | null
+          edicion_numero?: number
           estado_civil_id: string
           estado_pago?: string | null
           event_id?: string | null
@@ -1670,6 +1677,8 @@ export type Database = {
           created_at?: string
           direccion?: string
           edad?: number
+          edicion_fecha?: string | null
+          edicion_numero?: number
           estado_civil_id?: string
           estado_pago?: string | null
           event_id?: string | null
@@ -1871,6 +1880,8 @@ export type Database = {
           created_at: string
           direccion: string
           edad: number
+          edicion_fecha: string | null
+          edicion_numero: number
           estado_civil_id: string
           estado_pago: string
           event_id: string | null
@@ -1906,6 +1917,8 @@ export type Database = {
           created_at?: string
           direccion: string
           edad: number
+          edicion_fecha?: string | null
+          edicion_numero?: number
           estado_civil_id: string
           estado_pago?: string
           event_id?: string | null
@@ -1941,6 +1954,8 @@ export type Database = {
           created_at?: string
           direccion?: string
           edad?: number
+          edicion_fecha?: string | null
+          edicion_numero?: number
           estado_civil_id?: string
           estado_pago?: string
           event_id?: string | null

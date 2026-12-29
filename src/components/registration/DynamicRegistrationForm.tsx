@@ -9,11 +9,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { getColombiaDateKey } from "@/lib/date-utils";
 import { Loader2, UserPlus, ShieldCheck } from "lucide-react";
 import { Label } from "@/components/ui/label";
 
 interface Props {
   eventId: string;
+  edicionActual?: number;
+  eventFecha?: string | null;
   onSuccess: (data: { nombres: string; pdfUrl: string | null; registrationId: string }) => void;
 }
 
@@ -27,7 +30,7 @@ function calcAge(day: string, month: string, year: string): number | null {
   return age >= 0 ? age : null;
 }
 
-export function DynamicRegistrationForm({ eventId, onSuccess }: Props) {
+export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha, onSuccess }: Props) {
   const { data: fieldConfigs, isLoading: loadingFields } = useEventFields(eventId);
   const [values, setValues] = useState<Record<string, string>>({
     ciudad: "Bucaramanga",
@@ -119,8 +122,12 @@ export function DynamicRegistrationForm({ eventId, onSuccess }: Props) {
         values["apellido"] ||
         "";
 
+      const edicionFecha = getColombiaDateKey(eventFecha) || new Date().toISOString().slice(0, 10);
+
       const payload: any = {
         event_id: eventId,
+        edicion_numero: edicionActual,
+        edicion_fecha: edicionFecha,
         nombres: values["nombres"] || values["nombre"] || "Asistente",
         apellidos: extractedApellidos,
         numero_documento: values["numero_documento"] || values["documento"] || `REG-${Date.now()}`,
@@ -142,48 +149,20 @@ export function DynamicRegistrationForm({ eventId, onSuccess }: Props) {
 
       const attendeeFullName = [payload.nombres, payload.apellidos].filter(Boolean).join(" ").trim() || "Asistente";
 
-      const { data, error } = await supabase.from("registrations").insert(payload).select().single();
+      let { data, error } = await supabase.from("registrations").insert(payload).select().single();
+
+      // Fallback si las columnas de edición aún no han sido migradas en Supabase
+      if (error && (error.message?.includes("edicion_numero") || error.message?.includes("edicion_fecha"))) {
+        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyPayload } = payload;
+        const retryRes = await supabase.from("registrations").insert(legacyPayload).select().single();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
 
       if (error) {
         if (error.code === "23505" || error.message?.includes("duplicate key") || error.message?.includes("unique constraint")) {
-          // Verificar si ya está registrado en ESTE mismo evento
-          const { data: existingSameEvent } = await supabase
-            .from("registrations")
-            .select("id, event_id")
-            .eq("numero_documento", payload.numero_documento)
-            .eq("tipo_documento_id", payload.tipo_documento_id)
-            .eq("event_id", eventId)
-            .maybeSingle();
-
-          if (existingSameEvent) {
-            toast.error("⚠️ Ya te encuentras registrado en ESTE evento con este número de documento.");
-            return;
-          }
-
-          // Si proviene de un evento diferente, actualizar la fila para este nuevo evento
-          const { data: updatedReg, error: updateErr } = await supabase
-            .from("registrations")
-            .update(payload)
-            .eq("numero_documento", payload.numero_documento)
-            .eq("tipo_documento_id", payload.tipo_documento_id)
-            .select()
-            .single();
-
-          if (!updateErr && updatedReg) {
-            toast.success("¡Registro exitoso a este nuevo evento!");
-            sendInstantWhatsAppTicket({
-              phone: payload.telefono,
-              name: attendeeFullName,
-              registrationId: updatedReg.id,
-              eventId,
-            }).catch(() => {});
-            onSuccess({
-              nombres: attendeeFullName,
-              pdfUrl: null,
-              registrationId: updatedReg.id,
-            });
-            return;
-          }
+          toast.error("⚠️ Ya te encuentras registrado en esta fecha/edición del evento con este número de documento.");
+          return;
         }
 
         toast.error("Error al registrar: " + error.message);

@@ -241,11 +241,26 @@ export const EventRegistrationPage = () => {
                   registrationId={successData.registrationId}
                 />
               ) : (fieldConfigs && fieldConfigs.length > 0) ? (
-                <DynamicRegistrationForm eventId={event.id} onSuccess={setSuccessData} />
+                <DynamicRegistrationForm
+                  eventId={event.id}
+                  edicionActual={event.edicion_actual ?? 1}
+                  eventFecha={event.fecha_evento}
+                  onSuccess={setSuccessData}
+                />
               ) : isRetiroSanidad ? (
-                <RetiroSanidadForm eventId={event.id} onSuccess={setSuccessData} />
+                <RetiroSanidadForm
+                  eventId={event.id}
+                  edicionActual={event.edicion_actual ?? 1}
+                  eventFecha={event.fecha_evento}
+                  onSuccess={setSuccessData}
+                />
               ) : (
-                <DynamicRegistrationForm eventId={event.id} onSuccess={setSuccessData} />
+                <DynamicRegistrationForm
+                  eventId={event.id}
+                  edicionActual={event.edicion_actual ?? 1}
+                  eventFecha={event.fecha_evento}
+                  onSuccess={setSuccessData}
+                />
               )}
             </div>
           );
