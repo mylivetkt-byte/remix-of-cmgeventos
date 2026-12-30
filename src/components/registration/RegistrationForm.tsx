@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
 import { getColombiaDateKey } from "@/lib/date-utils";
+import { insertRegistrationWithFallback } from "@/lib/edition-utils";
 import { Loader2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
@@ -144,14 +145,7 @@ export function RegistrationForm({ eventId, edicionActual = 1, eventFecha, onSuc
         estado_pago: "registrado",
       };
 
-      let { data, error } = await supabase.from("registrations").insert(insertPayload).select().single();
-
-      if (error && (error.message?.includes("edicion_numero") || error.message?.includes("edicion_fecha"))) {
-        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyPayload } = insertPayload;
-        const retryRes = await supabase.from("registrations").insert(legacyPayload).select().single();
-        data = retryRes.data;
-        error = retryRes.error;
-      }
+      const { data, error } = await insertRegistrationWithFallback("registrations", insertPayload);
 
       if (error) {
         if (error.code === "23505" || error.message?.includes("duplicate key") || error.message?.includes("unique constraint")) {

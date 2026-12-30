@@ -313,6 +313,7 @@ CREATE TABLE IF NOT EXISTS public.registrations (
   monto_pendiente NUMERIC DEFAULT 0,
   notas_pago TEXT,
   comprobante_url TEXT,
+  comprobante_pago_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
 import { getColombiaDateKey } from "@/lib/date-utils";
+import { insertRegistrationWithFallback } from "@/lib/edition-utils";
 import { Loader2, HeartHandshake, ShieldCheck } from "lucide-react";
 import { Label } from "@/components/ui/label";
 
@@ -175,22 +176,7 @@ export function RetiroSanidadForm({ eventId, edicionActual = 1, eventFecha, onSu
         iglesia_cobertura: form.iglesia_cobertura.trim() || null,
       };
 
-      let { data, error } = await supabase
-        .from("retiro_sanidad_registrations")
-        .insert(payload)
-        .select()
-        .single();
-
-      if (error && (error.message?.includes("edicion_numero") || error.message?.includes("edicion_fecha"))) {
-        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyPayload } = payload;
-        const retryRes = await supabase
-          .from("retiro_sanidad_registrations")
-          .insert(legacyPayload)
-          .select()
-          .single();
-        data = retryRes.data;
-        error = retryRes.error;
-      }
+      const { data, error } = await insertRegistrationWithFallback("retiro_sanidad_registrations", payload);
 
       if (error) {
         if (error.code === "23505" || error.message?.includes("duplicate key") || error.message?.includes("unique constraint")) {
@@ -226,11 +212,7 @@ export function RetiroSanidadForm({ eventId, edicionActual = 1, eventFecha, onSu
         red_id: form.red_id,
         cdp_id: form.cdp_id,
       };
-      const { error: regInsertErr } = await supabase.from("registrations").insert(regPayload);
-      if (regInsertErr && (regInsertErr.message?.includes("edicion_numero") || regInsertErr.message?.includes("edicion_fecha"))) {
-        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyRegPayload } = regPayload;
-        await supabase.from("registrations").insert(legacyRegPayload);
-      }
+      await insertRegistrationWithFallback("registrations", regPayload);
 
       toast.success("¡Inscripción exitosa al Retiro!");
 

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
 import { getColombiaDateKey } from "@/lib/date-utils";
+import { insertRegistrationWithFallback } from "@/lib/edition-utils";
 import { Loader2, UserPlus, ShieldCheck } from "lucide-react";
 import { Label } from "@/components/ui/label";
 
@@ -143,21 +144,16 @@ export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha
         cdp_id: values["cdp_id"] || (cdp.data?.[0]?.id ?? null),
         red_id: values["red_id"] || (red.data?.[0]?.id ?? null),
         nombre_invitador: values["nombre_invitador"] || null,
-        comprobante_pago_url: values["comprobante_pago_url"] || null,
         estado_pago: values["comprobante_pago_url"] ? "pendiente_verificacion" : "registrado",
       };
 
+      if (values["comprobante_pago_url"]) {
+        payload.comprobante_pago_url = values["comprobante_pago_url"];
+      }
+
       const attendeeFullName = [payload.nombres, payload.apellidos].filter(Boolean).join(" ").trim() || "Asistente";
 
-      let { data, error } = await supabase.from("registrations").insert(payload).select().single();
-
-      // Fallback si las columnas de edición aún no han sido migradas en Supabase
-      if (error && (error.message?.includes("edicion_numero") || error.message?.includes("edicion_fecha"))) {
-        const { edicion_numero: _en, edicion_fecha: _ef, ...legacyPayload } = payload;
-        const retryRes = await supabase.from("registrations").insert(legacyPayload).select().single();
-        data = retryRes.data;
-        error = retryRes.error;
-      }
+      const { data, error } = await insertRegistrationWithFallback("registrations", payload);
 
       if (error) {
         if (error.code === "23505" || error.message?.includes("duplicate key") || error.message?.includes("unique constraint")) {

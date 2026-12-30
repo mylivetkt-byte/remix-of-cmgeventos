@@ -269,3 +269,32 @@ export function formatEditionLabel(
   const dateText = dateKey ? formatShortEventDate(dateKey) : `Fecha #${num}`;
   return matched?.titulo ? `${dateText} · ${matched.titulo}` : dateText;
 }
+
+/**
+ * Inserta un registro reintentando automáticamente si alguna columna opcional aún no existe en la BD de Supabase.
+ */
+export async function insertRegistrationWithFallback(
+  table: "registrations" | "retiro_sanidad_registrations",
+  payload: Record<string, any>
+): Promise<{ data: any; error: any }> {
+  const currentPayload: Record<string, any> = { ...payload };
+  let lastRes = await supabase.from(table).insert(currentPayload as any).select().single();
+
+  let attempts = 0;
+  while (lastRes.error && attempts < 10) {
+    attempts++;
+    const msg = String(lastRes.error.message || "");
+    const matchSchemaCache = msg.match(/Could not find the '([^']+)' column/);
+    const matchPgColumn = msg.match(/column "?([a-zA-Z0-9_]+)"? (?:of relation|does not exist)/i);
+    const missingCol = matchSchemaCache?.[1] || matchPgColumn?.[1];
+
+    if (missingCol && Object.prototype.hasOwnProperty.call(currentPayload, missingCol)) {
+      delete currentPayload[missingCol];
+      lastRes = await supabase.from(table).insert(currentPayload as any).select().single();
+    } else {
+      break;
+    }
+  }
+
+  return lastRes;
+}
