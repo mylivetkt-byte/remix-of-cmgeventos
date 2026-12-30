@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { sendInvitationEmailWithFallback } from "@/lib/brevo-email";
 import { getColombiaDateKey } from "@/lib/date-utils";
 import { insertRegistrationWithFallback } from "@/lib/edition-utils";
 import { Loader2, UserPlus, ShieldCheck } from "lucide-react";
@@ -29,6 +30,43 @@ function calcAge(day: string, month: string, year: string): number | null {
   const m = today.getMonth() - bd.getMonth();
   if (m < 0 || (m === 0 && today.getDate() < bd.getDate())) age--;
   return age >= 0 ? age : null;
+}
+
+function normalizeFieldText(text: string): string {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+function findMappedValue(
+  fieldConfigs: { field_key: string; label: string }[] | undefined,
+  values: Record<string, string>,
+  exactKeys: string[],
+  includeKeywords: string[],
+  excludeKeywords: string[] = []
+): string {
+  for (const key of exactKeys) {
+    const val = values[key];
+    if (val && val.trim()) return val.trim();
+  }
+
+  if (fieldConfigs && fieldConfigs.length > 0) {
+    for (const cfg of fieldConfigs) {
+      const k = normalizeFieldText(cfg.field_key);
+      const l = normalizeFieldText(cfg.label);
+      const isExcluded = excludeKeywords.some((ex) => k.includes(ex) || l.includes(ex));
+      if (isExcluded) continue;
+      const isIncluded = includeKeywords.some((inc) => k.includes(inc) || l.includes(inc));
+      if (isIncluded) {
+        const val = values[cfg.field_key];
+        if (val && val.trim()) return val.trim();
+      }
+    }
+  }
+
+  return "";
 }
 
 export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha, onSuccess }: Props) {
@@ -118,10 +156,62 @@ export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha
 
       const calculatedAge = age !== null ? age : 18;
 
-      const extractedApellidos = values["apellidos"] ||
+      const extractedNombres =
+        findMappedValue(fieldConfigs, values, ["nombres", "nombre"], ["nombre"]) || "Asistente";
+
+      const extractedApellidos =
+        findMappedValue(
+          fieldConfigs,
+          values,
+          ["apellidos", "apellido"],
+          ["apellido"],
+          ["segundo_apellido"]
+        ) ||
         [values["primer_apellido"], values["segundo_apellido"]].filter(Boolean).join(" ") ||
-        values["apellido"] ||
         "";
+
+      const extractedDocument = findMappedValue(
+        fieldConfigs,
+        values,
+        ["numero_documento", "documento", "cedula"],
+        ["numero de documento", "numero_documento", "cedula", "identificacion", "dni", "documento"],
+        ["tipo_documento", "tipo de documento"]
+      );
+
+      const extractedCorreo = findMappedValue(
+        fieldConfigs,
+        values,
+        ["correo", "email"],
+        ["correo", "email", "e-mail"]
+      ).toLowerCase();
+
+      const extractedTelefono = findMappedValue(
+        fieldConfigs,
+        values,
+        ["telefono", "celular", "whatsapp"],
+        ["telefono", "celular", "whatsapp", "movil"]
+      );
+
+      const extractedDireccion = findMappedValue(
+        fieldConfigs,
+        values,
+        ["direccion"],
+        ["direccion"]
+      );
+
+      const extractedBarrio = findMappedValue(
+        fieldConfigs,
+        values,
+        ["barrio"],
+        ["barrio"]
+      );
+
+      const extractedInvitador = findMappedValue(
+        fieldConfigs,
+        values,
+        ["nombre_invitador", "invitado_por"],
+        ["invitador", "invito"]
+      );
 
       const edicionFecha = getColombiaDateKey(eventFecha) || new Date().toISOString().slice(0, 10);
 
@@ -129,13 +219,13 @@ export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha
         event_id: eventId,
         edicion_numero: edicionActual,
         edicion_fecha: edicionFecha,
-        nombres: values["nombres"] || values["nombre"] || "Asistente",
+        nombres: extractedNombres,
         apellidos: extractedApellidos,
-        numero_documento: values["numero_documento"] || values["documento"] || `REG-${Date.now()}`,
-        correo: (values["correo"] || values["email"] || "").toLowerCase(),
-        telefono: values["telefono"] || values["celular"] || "",
-        direccion: values["direccion"] || "",
-        barrio: values["barrio"] || "",
+        numero_documento: extractedDocument || null,
+        correo: extractedCorreo,
+        telefono: extractedTelefono,
+        direccion: extractedDireccion,
+        barrio: extractedBarrio,
         fecha_nacimiento: fechaNac,
         edad: calculatedAge,
         tipo_documento_id: values["tipo_documento_id"] || (tipoDoc.data?.[0]?.id ?? null),
@@ -143,7 +233,7 @@ export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha
         sexo_id: values["sexo_id"] || (sexo.data?.[0]?.id ?? null),
         cdp_id: values["cdp_id"] || (cdp.data?.[0]?.id ?? null),
         red_id: values["red_id"] || (red.data?.[0]?.id ?? null),
-        nombre_invitador: values["nombre_invitador"] || null,
+        nombre_invitador: extractedInvitador || null,
         estado_pago: values["comprobante_pago_url"] ? "pendiente_verificacion" : "registrado",
       };
 
@@ -167,7 +257,13 @@ export function DynamicRegistrationForm({ eventId, edicionActual = 1, eventFecha
 
       toast.success("¡Registro exitoso!");
 
-      generateAndUploadInvitationPdf(data.id).catch(() => {});
+      generateAndUploadInvitationPdf(data.id)
+        .then(() => {
+          if (payload.correo) {
+            return sendInvitationEmailWithFallback(data.id);
+          }
+        })
+        .catch(() => {});
 
       sendInstantWhatsAppTicket({
         phone: payload.telefono,

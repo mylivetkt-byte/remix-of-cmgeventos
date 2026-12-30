@@ -1,6 +1,7 @@
+import QRCode from "qrcode";
 import { supabase } from "@/integrations/supabase/client";
 import { formatEventDateTime, formatFullName } from "@/lib/date-utils";
-import { getDeepTintHex, hexToRgba, resolveRedColor } from "@/lib/red-color";
+import { getDeepTintHex, getSoftTintHex, hexToRgba, resolveRedColor } from "@/lib/red-color";
 
 async function extractFunctionErrorMessage(error: any): Promise<string> {
   try {
@@ -48,33 +49,83 @@ function replaceEmailPlaceholders(
     .replace(/{codigo_registro}/gi, code);
 }
 
+function escapeHtml(value: string): string {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function sanitizeHttpImageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  // Gmail recorta o bloquea data:image/... gigantescos en Base64; solo usar URLs http(s) reales
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+async function ensurePublicQrImageUrl(registrationId: string, qrCodeValue: string): Promise<string> {
+  try {
+    const dataUrl = await QRCode.toDataURL(qrCodeValue, {
+      width: 360,
+      margin: 1,
+      color: { dark: "#0F172A", light: "#FFFFFF" },
+    });
+    const base64 = dataUrl.split(",")[1];
+    if (base64) {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "image/png" });
+      const qrPath = `qr_${registrationId}.png`;
+      const { error } = await supabase.storage
+        .from("invitations")
+        .upload(qrPath, blob, { contentType: "image/png", upsert: true });
+      if (!error) {
+        const { data } = supabase.storage.from("invitations").getPublicUrl(qrPath);
+        if (data?.publicUrl) return `${data.publicUrl}?t=${Date.now()}`;
+      }
+    }
+  } catch (_) {}
+
+  return `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(qrCodeValue)}`;
+}
+
 /**
- * Envía la boleta/invitación por correo usando primero la Edge Function `send-brevo-email`,
- * y si la Edge Function falla (por ejemplo si aún no ha sido redesplegada en Supabase),
- * realiza el envío directo mediante Brevo API usando la clave guardada en `app_secrets`.
+ * Envía la boleta/invitación por correo mediante Brevo API con la boleta visual completa
+ * (color de la RED, QR visible en Gmail y PDF oficial adjunto).
+ * Si la Edge Function está actualizada y responde bien puede usarse, o envía directo vía Brevo.
  */
 export async function sendInvitationEmailWithFallback(registrationId: string): Promise<void> {
-  // 1. Intentar vía Edge Function
-  const { error: fnErr } = await supabase.functions.invoke("send-brevo-email", {
-    body: { registrationId },
-  });
-
-  if (!fnErr) return;
-
-  const fnErrorDetail = await extractFunctionErrorMessage(fnErr);
-
-  // 2. Respaldo directo con Brevo API usando BREVO_API_KEY de app_secrets
-  const { data: secretRow, error: secretErr } = await supabase
+  // 1. Obtener clave Brevo desde app_secrets (si existe, enviamos directamente la boleta completa con PDF adjunto y QR)
+  const { data: secretRow } = await supabase
     .from("app_secrets")
     .select("value")
     .eq("key", "BREVO_API_KEY")
     .maybeSingle();
 
   const brevoApiKey = secretRow?.value?.trim() || "";
-  if (secretErr || !brevoApiKey) {
-    throw new Error(
-      `${fnErrorDetail}. Además no hay BREVO_API_KEY configurada en WhatsApp & Brevo.`
-    );
+
+  if (!brevoApiKey) {
+    // Si no hay clave legible desde cliente, intentar Edge Function
+    const { error: fnErr } = await supabase.functions.invoke("send-brevo-email", {
+      body: { registrationId },
+    });
+    if (!fnErr) return;
+    const detail = await extractFunctionErrorMessage(fnErr);
+    throw new Error(detail);
   }
 
   const { data: reg, error: regErr } = await supabase
@@ -92,11 +143,11 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
   }
 
   let eventName = "Evento CMG";
-  let emailSubject = "Tu invitación al evento";
+  let emailSubject = "Tu boleta oficial";
   let emailMessage = "Te invitamos a nuestro evento especial.";
   let eventPlace = "";
   let senderEmail = "cmgeventos0@gmail.com";
-  let logoUrl: string | null = null;
+  let rawImageUrl: string | null = null;
   let eventDateRaw: string | null = null;
   let primaryHex = "#0D9488";
 
@@ -113,7 +164,7 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
       emailMessage = evt.mensaje_correo || emailMessage;
       eventPlace = evt.lugar_evento || "";
       senderEmail = evt.correo_remitente || senderEmail;
-      logoUrl = evt.banner_url || evt.logo_url || null;
+      rawImageUrl = evt.banner_url || evt.logo_url || null;
       eventDateRaw = evt.fecha_evento || null;
       primaryHex = evt.color_primario || primaryHex;
     }
@@ -130,12 +181,12 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
       emailMessage = config.mensaje_correo || emailMessage;
       eventPlace = config.lugar_evento || "";
       senderEmail = config.correo_remitente || senderEmail;
-      logoUrl = config.logo_url || null;
+      rawImageUrl = config.logo_url || null;
       eventDateRaw = config.fecha_evento || null;
     }
   }
 
-  // Color de la RED si aplica
+  // Obtener RED y CDP para colorear la boleta
   let redName = "";
   if (reg.red_id) {
     const { data: redRow, error: redErr } = await supabase
@@ -159,6 +210,16 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
     }
   }
 
+  let cdpName = "";
+  if (reg.cdp_id) {
+    const { data: cdpRow } = await supabase
+      .from("catalog_cdp")
+      .select("nombre")
+      .eq("id", reg.cdp_id)
+      .maybeSingle();
+    if (cdpRow?.nombre) cdpName = cdpRow.nombre;
+  }
+
   const dt = formatEventDateTime(eventDateRaw);
   const eventDateText = dt.fullDateText || dt.eventDate || "";
   const attendeeFullName = formatFullName(reg.nombres, reg.apellidos);
@@ -173,68 +234,134 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
     registrationId,
   });
 
+  const ticketCode = `CMG-${registrationId.slice(0, 8).toUpperCase()}`;
   const ticketUrl = `${window.location.origin}/descargar/${registrationId}`;
   const pdfUrl = reg.pdf_url || ticketUrl;
-  const deepHex = getDeepTintHex(primaryHex, 0.22);
-  const softHeaderBg = hexToRgba(primaryHex, 0.14);
-  const softGridBg = hexToRgba(primaryHex, 0.06);
-  const softBorder = hexToRgba(primaryHex, 0.25);
+  const safeBannerUrl = sanitizeHttpImageUrl(rawImageUrl);
+  const qrImageUrl = await ensurePublicQrImageUrl(registrationId, reg.qr_code || registrationId);
+
+  // Descargar PDF para enviarlo adjunto en el correo
+  let pdfAttachments: { content: string; name: string }[] | undefined;
+  if (reg.pdf_url) {
+    try {
+      const pdfRes = await fetch(reg.pdf_url);
+      if (pdfRes.ok) {
+        const buf = await pdfRes.arrayBuffer();
+        const safeName = eventName.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 30) || "Evento";
+        pdfAttachments = [
+          {
+            content: arrayBufferToBase64(buf),
+            name: `Boleta_${safeName}_${registrationId.slice(0, 6).toUpperCase()}.pdf`,
+          },
+        ];
+      }
+    } catch (_) {}
+  }
+
+  const deepHex = getDeepTintHex(primaryHex, 0.24);
+  const headerSoftHex = getSoftTintHex(primaryHex, 0.78);
+  const gridSoftHex = getSoftTintHex(primaryHex, 0.92);
+  const pillBgHex = getSoftTintHex(primaryHex, 0.85);
+  const borderHex = getSoftTintHex(primaryHex, 0.62);
+  const statusText = reg.asistio ? "Ingresó" : "Activa";
+  const statusColor = reg.asistio ? "#0284C7" : "#059669";
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>${emailSubject}</title>
+<title>${escapeHtml(emailSubject)}</title>
 </head>
-<body style="margin:0;padding:0;background-color:#f4f6f9;font-family:'Segoe UI',Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f6f9;padding:32px 16px;">
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:'Segoe UI',Arial,sans-serif;">
+<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:28px 12px;">
   <tr><td align="center">
-    <table width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;border:1px solid ${softBorder};box-shadow:0 12px 32px rgba(15,23,42,0.08);">
+    <table width="440" cellpadding="0" cellspacing="0" style="max-width:440px;width:100%;background:#ffffff;border-radius:22px;overflow:hidden;border:1px solid ${borderHex};box-shadow:0 12px 32px rgba(15,23,42,0.08);">
+      <!-- CABECERA BOLETA -->
       <tr>
-        <td style="background:${softHeaderBg};padding:30px 32px 24px;">
-          ${logoUrl ? `<img src="${logoUrl}" alt="${eventName}" style="max-height:72px;max-width:200px;margin-bottom:14px;display:block;border-radius:10px;">` : ""}
-          ${redName ? `<span style="display:inline-block;background:#ffffff;border:1px solid ${softBorder};color:${deepHex};font-size:11px;font-weight:800;padding:4px 12px;border-radius:999px;letter-spacing:0.5px;margin-bottom:10px;">RED ${redName.toUpperCase()}</span>` : ""}
-          <h1 style="color:#0f172a;margin:4px 0 4px;font-size:22px;font-weight:800;line-height:1.25;">${eventName.toUpperCase()}</h1>
-          ${eventDateText ? `<p style="color:#475569;margin:0;font-size:13px;font-weight:600;">${eventDateText}</p>` : ""}
+        <td style="background:${headerSoftHex};background-image:linear-gradient(180deg,${headerSoftHex} 0%,#ffffff 100%);padding:26px 24px 18px;">
+          ${safeBannerUrl ? `<img src="${escapeHtml(safeBannerUrl)}" alt="${escapeHtml(eventName)}" style="max-height:80px;max-width:100%;border-radius:12px;margin-bottom:14px;display:block;">` : ""}
+          <div style="margin-bottom:10px;">
+            <span style="display:inline-block;background:${pillBgHex};border:1px solid ${borderHex};color:${deepHex};font-size:11px;font-weight:800;padding:4px 12px;border-radius:999px;letter-spacing:0.4px;margin-right:6px;">
+              ${redName ? `RED ${escapeHtml(redName.toUpperCase())}` : "ENTRADA GENERAL"}
+            </span>
+            ${cdpName ? `<span style="display:inline-block;background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:11px;font-weight:700;padding:4px 11px;border-radius:999px;">${escapeHtml(cdpName)}</span>` : ""}
+          </div>
+          <h1 style="color:#0f172a;margin:0 0 4px;font-size:21px;font-weight:900;line-height:1.25;">${escapeHtml(eventName.toUpperCase())}</h1>
+          ${eventDateText ? `<p style="color:#475569;margin:0;font-size:13px;font-weight:600;">${escapeHtml(eventDateText)}</p>` : ""}
+          ${eventPlace ? `<p style="color:#64748b;margin:4px 0 0;font-size:12px;">Lugar: ${escapeHtml(eventPlace)}</p>` : ""}
         </td>
       </tr>
+
+      <!-- MENSAJE -->
+      ${formattedMessage ? `
       <tr>
-        <td style="padding:28px 32px;">
-          <p style="color:#64748b;margin:0 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:1.5px;">Titular de la boleta</p>
-          <h2 style="color:${deepHex};margin:0 0 16px;font-size:22px;font-weight:800;">${attendeeFullName}</h2>
-          <p style="color:#334155;line-height:1.7;margin:0 0 22px;font-size:14px;">${formattedMessage}</p>
+        <td style="padding:6px 24px 12px;">
+          <p style="color:#475569;margin:0;font-size:13px;line-height:1.55;">${escapeHtml(formattedMessage)}</p>
+        </td>
+      </tr>` : ""}
 
-          <table width="100%" cellpadding="0" cellspacing="0" style="background:${softGridBg};border:1px solid ${softBorder};border-radius:12px;margin-bottom:24px;">
-            <tr><td style="padding:16px 18px;">
-              ${eventDateText ? `<p style="color:#1e293b;margin:0 0 6px;font-size:13px;"><strong>📅 Fecha:</strong> ${eventDateText}</p>` : ""}
-              ${eventPlace ? `<p style="color:#1e293b;margin:0 0 6px;font-size:13px;"><strong>📍 Lugar:</strong> ${eventPlace}</p>` : ""}
-              <p style="color:#1e293b;margin:0;font-size:13px;"><strong>🎟️ Código Boleta:</strong> <span style="font-family:monospace;">CMG-${registrationId.slice(0, 8).toUpperCase()}</span></p>
-            </td></tr>
+      <!-- CUADRICULA 2x2 -->
+      <tr>
+        <td style="padding:4px 24px 14px;">
+          <table width="100%" cellpadding="0" cellspacing="0" style="background:${gridSoftHex};border:1px solid ${borderHex};border-radius:14px;">
+            <tr>
+              <td width="50%" style="padding:14px 12px 8px 14px;vertical-align:top;">
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">Titular</p>
+                <p style="color:#0f172a;margin:0;font-size:14px;font-weight:800;">${escapeHtml(attendeeFullName)}</p>
+              </td>
+              <td width="50%" style="padding:14px 14px 8px 12px;vertical-align:top;">
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">RED Ministerial</p>
+                <p style="color:${deepHex};margin:0;font-size:14px;font-weight:800;">${escapeHtml(redName || "General")}</p>
+              </td>
+            </tr>
+            <tr>
+              <td width="50%" style="padding:6px 12px 14px 14px;vertical-align:top;">
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">Código Boleta</p>
+                <p style="color:#334155;margin:0;font-size:12px;font-weight:700;font-family:monospace;">${ticketCode}</p>
+              </td>
+              <td width="50%" style="padding:6px 14px 14px 12px;vertical-align:top;">
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">Estado</p>
+                <p style="color:${statusColor};margin:0;font-size:12px;font-weight:800;">● ${statusText}</p>
+              </td>
+            </tr>
           </table>
+        </td>
+      </tr>
 
-          <table width="100%" cellpadding="0" cellspacing="0">
-            <tr><td align="center" style="padding:4px 0 16px;">
-              <a href="${ticketUrl}" style="display:inline-block;background:${deepHex};color:#ffffff;text-decoration:none;padding:14px 34px;border-radius:12px;font-size:14px;font-weight:700;">
-                🎟️ Ver mi Boleta Digital y QR
-              </a>
-            </td></tr>
-            <tr><td align="center" style="padding-bottom:10px;">
-              <a href="${pdfUrl}" style="color:${deepHex};font-size:12px;font-weight:700;text-decoration:underline;">
-                📄 Descargar PDF Oficial
-              </a>
-            </td></tr>
+      <!-- CAJA QR -->
+      <tr>
+        <td style="padding:0 24px 18px;">
+          <table width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid ${borderHex};border-radius:16px;">
+            <tr>
+              <td align="center" style="padding:18px 16px;">
+                <img src="${escapeHtml(qrImageUrl)}" alt="QR ${ticketCode}" width="180" height="180" style="display:block;width:180px;height:180px;margin:0 auto 12px;">
+                <div style="display:inline-block;background:${pillBgHex};border:1px solid ${borderHex};border-radius:999px;padding:5px 14px;">
+                  <span style="color:${deepHex};font-size:11px;font-weight:800;">
+                    ● ${redName ? `Pase identificado · RED ${escapeHtml(redName)}` : "Pase Digital Oficial"}
+                  </span>
+                </div>
+                <p style="color:#64748b;font-size:11px;margin:8px 0 0;">Presenta este código QR en la entrada del evento</p>
+              </td>
+            </tr>
           </table>
+        </td>
+      </tr>
 
-          <p style="color:#94a3b8;font-size:11px;text-align:center;margin:16px 0 0;line-height:1.5;">
-            Si el botón no abre, copia este enlace:<br>
-            <a href="${ticketUrl}" style="color:${deepHex};word-break:break-all;">${ticketUrl}</a>
+      <!-- BOTONES -->
+      <tr>
+        <td align="center" style="padding:0 24px 22px;">
+          <a href="${escapeHtml(ticketUrl)}" style="display:inline-block;background:${pillBgHex};border:1px solid ${borderHex};color:${deepHex};text-decoration:none;padding:12px 24px;border-radius:12px;font-size:13px;font-weight:800;margin-bottom:8px;">
+            🎟️ Abrir Boleta Digital
+          </a>
+          <br>
+          <a href="${escapeHtml(pdfUrl)}" style="color:${deepHex};font-size:12px;font-weight:700;text-decoration:underline;">
+            📄 Descargar PDF Oficial
+          </a>
+          <p style="color:#94a3b8;font-size:10px;margin:12px 0 0;line-height:1.45;">
+            Centro Mundial de Gloria • Doxa Eventos<br>
+            También encontrarás tu boleta PDF adjunta en este correo.
           </p>
-        </td>
-      </tr>
-      <tr>
-        <td style="background:#f8fafc;padding:16px 32px;text-align:center;border-top:1px solid #e2e8f0;">
-          <p style="color:#64748b;margin:0;font-size:11px;font-weight:600;">Centro Mundial de Gloria • Doxa Eventos</p>
         </td>
       </tr>
     </table>
@@ -243,6 +370,17 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
 </body>
 </html>`;
 
+  const bodyPayload: Record<string, any> = {
+    sender: { name: eventName, email: senderEmail },
+    to: [{ email: reg.correo.trim(), name: attendeeFullName }],
+    subject: emailSubject,
+    htmlContent,
+  };
+
+  if (pdfAttachments && pdfAttachments.length > 0) {
+    bodyPayload.attachment = pdfAttachments;
+  }
+
   const response = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
     headers: {
@@ -250,12 +388,7 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
       "api-key": brevoApiKey,
       "content-type": "application/json",
     },
-    body: JSON.stringify({
-      sender: { name: eventName, email: senderEmail },
-      to: [{ email: reg.correo.trim(), name: attendeeFullName }],
-      subject: emailSubject,
-      htmlContent,
-    }),
+    body: JSON.stringify(bodyPayload),
   });
 
   const result = await response.json().catch(() => ({}));

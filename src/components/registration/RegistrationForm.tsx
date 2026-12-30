@@ -7,6 +7,7 @@ import { useCatalog, useEventConfig, useCdpWithRed } from "@/hooks/useCatalogs";
 import { supabase } from "@/integrations/supabase/client";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { sendInvitationEmailWithFallback } from "@/lib/brevo-email";
 import { getColombiaDateKey } from "@/lib/date-utils";
 import { insertRegistrationWithFallback } from "@/lib/edition-utils";
 import { Loader2, UserPlus } from "lucide-react";
@@ -162,9 +163,15 @@ export function RegistrationForm({ eventId, edicionActual = 1, eventFecha, onSuc
 
       // Generación directa y subida del PDF oficial
       const registrationId = data.id;
-      generateAndUploadInvitationPdf(registrationId).catch((err) => {
-        console.error("Error generating invitation:", err);
-      });
+      generateAndUploadInvitationPdf(registrationId)
+        .then(() => {
+          if (insertPayload.correo) {
+            return sendInvitationEmailWithFallback(registrationId);
+          }
+        })
+        .catch((err) => {
+          console.error("Error generating invitation:", err);
+        });
 
       // WhatsApp se envía automáticamente e instantáneamente al celular del registrado
       sendInstantWhatsAppTicket({

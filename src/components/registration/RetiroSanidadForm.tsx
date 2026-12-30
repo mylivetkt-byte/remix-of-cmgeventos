@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { sendInstantWhatsAppTicket } from "@/lib/whatsapp-bot";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { sendInvitationEmailWithFallback } from "@/lib/brevo-email";
 import { getColombiaDateKey } from "@/lib/date-utils";
 import { insertRegistrationWithFallback } from "@/lib/edition-utils";
 import { Loader2, HeartHandshake, ShieldCheck } from "lucide-react";
@@ -217,7 +218,13 @@ export function RetiroSanidadForm({ eventId, edicionActual = 1, eventFecha, onSu
       toast.success("¡Inscripción exitosa al Retiro!");
 
       const registrationId = data.id;
-      generateAndUploadInvitationPdf(registrationId).catch(() => {});
+      generateAndUploadInvitationPdf(registrationId)
+        .then(() => {
+          if (payload.correo) {
+            return sendInvitationEmailWithFallback(registrationId);
+          }
+        })
+        .catch(() => {});
 
       sendInstantWhatsAppTicket({
         phone: form.celular,
