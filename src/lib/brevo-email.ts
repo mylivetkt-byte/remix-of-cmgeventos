@@ -306,56 +306,47 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
 <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:28px 12px;">
   <tr><td align="center">
     <table width="440" cellpadding="0" cellspacing="0" style="max-width:440px;width:100%;background:${cardBgHex};border-radius:22px;overflow:hidden;border:1.5px solid ${borderHex};box-shadow:0 12px 32px rgba(15,23,42,0.10);">
-      <!-- CABECERA BOLETA CON IMAGEN DEL EVENTO Y DEGRADADO DE LA RED -->
+      <!-- CABECERA BOLETA CON IMAGEN DEL EVENTO ARRIBA Y TEXTO CENTRADO -->
       ${safeBannerUrl ? `
       <tr>
         <td style="padding:0;background:${headerTopHex};">
-          <img src="${escapeHtml(safeBannerUrl)}" alt="${escapeHtml(eventName)}" width="440" style="display:block;width:100%;max-height:210px;object-fit:cover;border:0;">
+          <img src="${escapeHtml(safeBannerUrl)}" alt="${escapeHtml(eventName)}" width="440" style="display:block;width:100%;max-height:200px;object-fit:cover;border:0;">
         </td>
       </tr>` : ""}
       <tr>
-        <td style="background:${headerSoftHex};background-image:linear-gradient(180deg,${headerSoftHex} 0%,${cardBgHex} 100%);padding:18px 24px 14px;">
-          <div style="margin-bottom:10px;">
-            <span style="display:inline-block;background:${pillBgHex};border:1.5px solid ${borderHex};color:${deepHex};font-size:11px;font-weight:800;padding:4px 12px;border-radius:999px;letter-spacing:0.4px;margin-right:6px;">
-              ${redName ? `RED ${escapeHtml(redName.toUpperCase())}` : "ENTRADA GENERAL"}
-            </span>
-            ${cdpName ? `<span style="display:inline-block;background:#ffffff;border:1px solid ${borderHex};color:#334155;font-size:11px;font-weight:700;padding:4px 11px;border-radius:999px;">${escapeHtml(cdpName)}</span>` : ""}
-          </div>
-          <h1 style="color:#0f172a;margin:0 0 4px;font-size:21px;font-weight:900;line-height:1.25;">${escapeHtml(eventName.toUpperCase())}</h1>
-          ${eventDateText ? `<p style="color:#1e293b;margin:0;font-size:13px;font-weight:600;">${escapeHtml(eventDateText)}</p>` : ""}
-          ${eventPlace ? `<p style="color:#334155;margin:4px 0 0;font-size:12px;">Lugar: ${escapeHtml(eventPlace)}</p>` : ""}
+        <td align="center" style="background:${cardBgHex};padding:14px 24px 12px;text-align:center;">
+          <p style="margin:0 0 8px;color:#b48a3e;font-size:11px;letter-spacing:3px;">──── ✦ ────</p>
+          <p style="margin:0 0 4px;font-size:12px;font-weight:800;color:${deepHex};letter-spacing:0.5px;">
+            ${redName ? `RED ${escapeHtml(redName.toUpperCase())}` : "ENTRADA GENERAL"}${cdpName ? ` <span style="font-weight:600;font-style:italic;color:#475569;">• ${escapeHtml(cdpName)}</span>` : ""}
+          </p>
+          <h1 style="color:#8a6421;margin:0 0 6px;font-size:22px;font-weight:900;line-height:1.2;font-family:Georgia,serif;">${escapeHtml(eventName.toUpperCase())}</h1>
+          ${eventDateText ? `<p style="color:#1e293b;margin:0;font-size:13px;font-weight:600;font-style:italic;">${escapeHtml(eventDateText)}</p>` : ""}
+          ${eventPlace ? `<p style="color:#475569;margin:3px 0 0;font-size:12px;">Lugar: ${escapeHtml(eventPlace)}</p>` : ""}
+          ${formattedMessage ? `<p style="color:#475569;margin:8px 0 0;font-size:12px;font-style:italic;line-height:1.5;">${escapeHtml(formattedMessage)}</p>` : ""}
         </td>
       </tr>
 
-      <!-- MENSAJE -->
-      ${formattedMessage ? `
-      <tr>
-        <td style="padding:4px 24px 12px;">
-          <p style="color:#475569;margin:0;font-size:13px;line-height:1.55;">${escapeHtml(formattedMessage)}</p>
-        </td>
-      </tr>` : ""}
-
-      <!-- CUADRICULA 2x2 -->
+      <!-- CUADRICULA 2x2 CON DIVISOR -->
       <tr>
         <td style="padding:4px 24px 14px;">
           <table width="100%" cellpadding="0" cellspacing="0" style="background:${gridSoftHex};border:1px solid ${borderHex};border-radius:14px;">
             <tr>
-              <td width="50%" style="padding:14px 12px 8px 14px;vertical-align:top;">
-                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">Titular</p>
-                <p style="color:#0f172a;margin:0;font-size:14px;font-weight:800;">${escapeHtml(attendeeFullName)}</p>
+              <td width="50%" style="padding:14px 12px 8px 14px;vertical-align:top;border-right:1px solid ${borderHex};">
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;font-style:italic;">Titular</p>
+                <p style="color:#78551a;margin:0;font-size:14px;font-weight:800;">${escapeHtml(attendeeFullName.toUpperCase())}</p>
               </td>
               <td width="50%" style="padding:14px 14px 8px 12px;vertical-align:top;">
-                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">RED Ministerial</p>
-                <p style="color:${deepHex};margin:0;font-size:14px;font-weight:800;">${escapeHtml(redName || "General")}</p>
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;font-style:italic;">Red Ministerial</p>
+                <p style="color:${deepHex};margin:0;font-size:14px;font-weight:800;font-style:italic;">${escapeHtml(redName || "General")}</p>
               </td>
             </tr>
             <tr>
-              <td width="50%" style="padding:6px 12px 14px 14px;vertical-align:top;">
-                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">Código Boleta</p>
-                <p style="color:#334155;margin:0;font-size:12px;font-weight:700;font-family:monospace;">${ticketCode}</p>
+              <td width="50%" style="padding:6px 12px 14px 14px;vertical-align:top;border-right:1px solid ${borderHex};">
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;font-style:italic;">Código Boleto:</p>
+                <p style="color:#1e293b;margin:0;font-size:12px;font-weight:700;font-family:monospace;">${ticketCode}</p>
               </td>
               <td width="50%" style="padding:6px 14px 14px 12px;vertical-align:top;">
-                <p style="color:#64748b;margin:0 0 2px;font-size:11px;">Estado</p>
+                <p style="color:#64748b;margin:0 0 2px;font-size:11px;font-style:italic;">Estado:</p>
                 <p style="color:${statusColor};margin:0;font-size:12px;font-weight:800;">● ${statusText}</p>
               </td>
             </tr>

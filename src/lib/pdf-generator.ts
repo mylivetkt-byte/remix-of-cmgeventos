@@ -268,49 +268,32 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
       doc.setGState(new (doc as any).GState({ opacity: 1 }));
     } catch (_) {}
 
-    // Dos badges translúcidos estilo Boleta (RED + CDP/Pase)
-    let cursorY = TY + imgAreaH - 2;
-    const pill1Text = redName ? `RED ${redName.toUpperCase()}` : "ENTRADA GENERAL";
+    // Dos badges translúcidos estilo Boleta (RED + CDP/Pase) centrados
+    let cursorY = TY + imgAreaH + 2;
+    const redCdpText = `${redName ? `RED ${redName.toUpperCase()}` : "ENTRADA GENERAL"}${cdpName ? `  •  ${cdpName}` : ""}`;
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7);
-    const pill1W = Math.min(innerW * 0.58, Math.max(26, doc.getTextWidth(pill1Text) + 9));
-    doc.setFillColor(...PILL_BG);
-    doc.setDrawColor(...PILL_BORDER);
-    doc.setLineWidth(0.35);
-    roundedRect(doc, innerX, cursorY, pill1W, 6.2, 3.1, "FD");
+    doc.setFontSize(7.5);
     doc.setTextColor(...DEEP_ACCENT);
-    doc.text(doc.splitTextToSize(pill1Text, pill1W - 5)[0], innerX + pill1W / 2, cursorY + 4.3, { align: "center" });
+    doc.text(doc.splitTextToSize(redCdpText, innerW)[0], CX, cursorY, { align: "center" });
 
-    const pill2Text = cdpName ? cdpName : "PASE OFICIAL";
-    const pill2MaxW = innerW - pill1W - 3;
-    if (pill2MaxW >= 22) {
-      const pill2W = Math.min(pill2MaxW, Math.max(24, doc.getTextWidth(pill2Text) + 8));
-      const pill2X = innerX + pill1W + 3;
-      doc.setFillColor(241, 245, 249);
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.3);
-      roundedRect(doc, pill2X, cursorY, pill2W, 6.2, 3.1, "FD");
-      doc.setTextColor(...TEXT_BODY);
-      doc.text(doc.splitTextToSize(pill2Text, pill2W - 4)[0], pill2X + pill2W / 2, cursorY + 4.3, { align: "center" });
-    }
-
-    // Título del evento y fecha/hora (alineado a la izquierda como la boleta original)
-    cursorY += 12.5;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(13);
-    doc.setTextColor(...TEXT_DARK);
-    doc.text(titleLines, innerX, cursorY);
+    // Título del evento y fecha/hora centrados
+    cursorY += 6;
+    doc.setFont("times", "bold");
+    doc.setFontSize(14);
+    doc.setTextColor(138, 100, 33);
+    doc.text(titleLines, CX, cursorY, { align: "center" });
     cursorY += titleLines.length * 5.2 + 0.5;
 
-    doc.setFont("helvetica", "normal");
+    doc.setFont("helvetica", "italic");
     doc.setFontSize(8);
-    doc.setTextColor(...TEXT_MUTED);
-    doc.text(doc.splitTextToSize(dateLineText, innerW)[0], innerX, cursorY);
+    doc.setTextColor(...TEXT_BODY);
+    doc.text(doc.splitTextToSize(dateLineText, innerW)[0], CX, cursorY, { align: "center" });
 
     if (placeLineText) {
       cursorY += 4.2;
+      doc.setFont("helvetica", "normal");
       doc.setFontSize(7.3);
-      doc.text(placeLineText, innerX, cursorY);
+      doc.text(placeLineText, CX, cursorY, { align: "center" });
     }
 
     // ── CUADRÍCULA 2x2 TRANSLÚCIDA (Titular / RED / Código / Estado) ──

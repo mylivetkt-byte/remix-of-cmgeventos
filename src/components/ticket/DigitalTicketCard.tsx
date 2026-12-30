@@ -97,96 +97,92 @@ export function DigitalTicketCard({
         boxShadow: `0 22px 48px -14px ${hexToRgba(accentHex, 0.30)}`,
       }}
     >
-      {/* Cabecera con banner del evento visible arriba y desvaneciente hacia tono translúcido de la RED */}
-      <div className="relative h-56 w-full overflow-hidden flex flex-col justify-end p-5">
+      {/* Cabecera: Banner completo arriba con desvanecimiento suave hacia el fondo de la tarjeta */}
+      <div className="relative h-44 w-full overflow-hidden">
         <img
           src={bannerSrc}
           alt={ticket.eventName || "Evento"}
-          className="absolute inset-0 w-full h-full object-cover opacity-85"
+          className="w-full h-full object-cover"
         />
         <div
-          className="absolute inset-0"
+          className="absolute inset-x-0 bottom-0 h-20"
           style={{
-            background: `linear-gradient(180deg, ${hexToRgba(accentHex, 0.14)} 0%, ${hexToRgba(accentHex, 0.48)} 48%, ${cardBgHex} 88%, ${cardBgHex} 100%)`,
+            background: `linear-gradient(180deg, transparent 0%, ${hexToRgba(cardBgHex, 0.72)} 55%, ${cardBgHex} 100%)`,
           }}
         />
+      </div>
 
-        {/* Badges translúcidos estilo Boletería */}
-        <div className="relative z-10 flex flex-wrap items-center gap-2 mb-2.5">
-          <span
-            className="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wide backdrop-blur-sm border"
-            style={{
-              backgroundColor: hexToRgba(accentHex, 0.26),
-              borderColor: hexToRgba(accentHex, 0.55),
-              color: deepAccentHex,
-            }}
-          >
-            {ticket.redNombre ? `RED ${ticket.redNombre}` : "ENTRADA GENERAL"}
-          </span>
-
-          {ticket.cdpNombre && (
-            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-white/85 text-slate-700 border border-slate-200/90 backdrop-blur-sm">
-              {ticket.cdpNombre}
-            </span>
-          )}
+      {/* Contenido centrado igual a la referencia */}
+      <div className="relative z-10 px-5 -mt-2 pb-5 space-y-4">
+        {/* Separador dorado sutil */}
+        <div className="flex items-center justify-center gap-2">
+          <span className="h-[1px] w-12 bg-amber-500/45" />
+          <span className="text-[10px] text-amber-600/80">✦</span>
+          <span className="h-[1px] w-12 bg-amber-500/45" />
         </div>
 
-        {/* Título, Fecha y Lugar */}
-        <div className="relative z-10 space-y-0.5">
-          <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase leading-tight line-clamp-2">
+        {/* RED • CDP, Título, Fecha y Lugar centrados */}
+        <div className="text-center space-y-1">
+          <p className="text-xs font-extrabold tracking-wide" style={{ color: deepAccentHex }}>
+            {ticket.redNombre ? `RED ${ticket.redNombre.toUpperCase()}` : "ENTRADA GENERAL"}
+            {ticket.cdpNombre && (
+              <span className="font-semibold italic text-slate-600"> • {ticket.cdpNombre}</span>
+            )}
+          </p>
+
+          <h2 className="text-2xl font-serif font-black tracking-wide text-amber-800/90 uppercase leading-tight">
             {ticket.eventName || "Evento CMG"}
           </h2>
-          <p className="text-xs text-slate-600 font-semibold capitalize">
+
+          <p className="text-xs text-slate-700 font-semibold italic capitalize">
             {dateText}
           </p>
           {ticket.eventLugar && (
-            <p className="text-[11px] text-slate-500 font-medium line-clamp-1">
-              📍 {ticket.eventLugar}
+            <p className="text-[11px] text-slate-600 font-medium">
+              Lugar: {ticket.eventLugar}
             </p>
           )}
         </div>
-      </div>
 
-      {/* Cuerpo con cuadrícula de datos 2x2 en tono translúcido de la RED */}
-      <div className="relative z-10 px-5 pt-2 pb-5 space-y-4">
+        {/* Cuadrícula 2x2 translúcida con divisor vertical */}
         <div
-          className="rounded-2xl p-4 grid grid-cols-2 gap-x-4 gap-y-3 border"
+          className="rounded-2xl p-4 grid grid-cols-2 gap-x-4 gap-y-3 border relative"
           style={{
-            background: `linear-gradient(135deg, ${hexToRgba(accentHex, 0.22)} 0%, ${softBgHex} 100%)`,
-            borderColor: hexToRgba(accentHex, 0.40),
+            background: `linear-gradient(135deg, ${hexToRgba(accentHex, 0.16)} 0%, ${softBgHex} 100%)`,
+            borderColor: hexToRgba(accentHex, 0.35),
           }}
         >
-          <div>
-            <p className="text-[11px] text-slate-500 font-medium">Titular</p>
-            <p className="text-sm font-extrabold text-slate-900 leading-snug break-words">
+          <div className="border-r pr-3" style={{ borderColor: hexToRgba(accentHex, 0.22) }}>
+            <p className="text-[11px] text-slate-500 font-medium italic">Titular</p>
+            <p className="text-sm font-extrabold text-amber-900 leading-snug break-words uppercase">
               {attendeeName}
             </p>
           </div>
 
-          <div>
-            <p className="text-[11px] text-slate-500 font-medium">RED Ministerial</p>
-            <p className="text-sm font-extrabold leading-snug" style={{ color: deepAccentHex }}>
+          <div className="pl-1">
+            <p className="text-[11px] text-slate-500 font-medium italic">Red Ministerial</p>
+            <p className="text-sm font-extrabold italic leading-snug" style={{ color: deepAccentHex }}>
               {ticket.redNombre || "General"}
             </p>
           </div>
 
-          <div>
-            <p className="text-[11px] text-slate-500 font-medium">Código Boleta</p>
-            <p className="text-xs font-mono font-bold text-slate-700 tracking-wide">
+          <div className="border-r pr-3" style={{ borderColor: hexToRgba(accentHex, 0.22) }}>
+            <p className="text-[11px] text-slate-500 font-medium italic">Código Boleta:</p>
+            <p className="text-xs font-mono font-bold text-slate-800 tracking-wide">
               {ticketCode}
             </p>
           </div>
 
-          <div>
-            <p className="text-[11px] text-slate-500 font-medium">Estado</p>
+          <div className="pl-1">
+            <p className="text-[11px] text-slate-500 font-medium italic">Estado:</p>
             {ticket.asistio ? (
-              <p className="text-xs font-extrabold text-sky-600 flex items-center gap-1">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-100 text-sky-700">
                 <span>●</span> Ingresó
-              </p>
+              </span>
             ) : (
-              <p className="text-xs font-extrabold text-emerald-600 flex items-center gap-1">
-                <span>●</span> Activa
-              </p>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100/90 text-emerald-700">
+                <span>●</span> Activo
+              </span>
             )}
           </div>
         </div>
