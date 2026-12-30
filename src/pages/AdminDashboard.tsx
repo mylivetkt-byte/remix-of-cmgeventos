@@ -35,6 +35,7 @@ import { useCatalog } from "@/hooks/useCatalogs";
 import { sendCheckInWhatsAppNotification } from "@/lib/whatsapp-bot";
 import { formatEventDateTime, formatFullName } from "@/lib/date-utils";
 import { generateAndUploadInvitationPdf } from "@/lib/pdf-generator";
+import { sendInvitationEmailWithFallback } from "@/lib/brevo-email";
 import {
   fetchEventsWithEdition,
   resolveTargetEdition,
@@ -360,10 +361,7 @@ const AdminDashboard = () => {
         const res = await generateAndUploadInvitationPdf(r.id);
         if (!res.success) throw new Error(res.error || "Error generando pase");
       }
-      const { error: sendErr } = await supabase.functions.invoke("send-brevo-email", {
-        body: { registrationId: r.id },
-      });
-      if (sendErr) throw sendErr;
+      await sendInvitationEmailWithFallback(r.id);
       toast.success(`Invitación enviada exitosamente a ${r.correo}`, { id: toastId });
       refresh();
     } catch (err: any) {

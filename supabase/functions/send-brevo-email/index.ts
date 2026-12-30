@@ -6,7 +6,7 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
@@ -165,6 +165,27 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     const appUrl      = Deno.env.get("APP_URL") || "https://eventos.grupocmg.digital";
     const downloadUrl = `${appUrl}/descargar/${registrationId}`;
 
+    const attendeeFullName = [reg.nombres, reg.apellidos]
+      .map((s) => (s ? String(s).trim() : ""))
+      .filter((s) => s.length > 0 && s.toLowerCase() !== "null" && s.toLowerCase() !== "undefined")
+      .join(" ") || "Estimado(a) Asistente";
+
+    const formattedMessage = emailMessage
+      .replace(/{nombre_completo}/gi, attendeeFullName)
+      .replace(/{nombre_asistente}/gi, attendeeFullName)
+      .replace(/{asistente}/gi, attendeeFullName)
+      .replace(/{nombres}/gi, reg.nombres || attendeeFullName)
+      .replace(/{nombre}/gi, reg.nombres || attendeeFullName)
+      .replace(/{apellidos}/gi, reg.apellidos || "")
+      .replace(/{apellido}/gi, reg.apellidos || "")
+      .replace(/{evento}/gi, eventName)
+      .replace(/{nombre_evento}/gi, eventName)
+      .replace(/{fecha}/gi, eventDate ? `${eventDate}${eventTime ? " · " + eventTime : ""}` : "")
+      .replace(/{hora}/gi, eventTime || "")
+      .replace(/{lugar}/gi, eventPlace || "")
+      .replace(/{codigo}/gi, registrationId.slice(0, 8).toUpperCase())
+      .replace(/{codigo_registro}/gi, registrationId.slice(0, 8).toUpperCase());
+
     // ── HTML Blanco Elegante con Acentos Verdes y Dorados ────────────
     const htmlContent = `<!DOCTYPE html>
 <html lang="es">
@@ -198,27 +219,6 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
           <p style="margin:0;font-size:10px;font-weight:800;color:#ffffff;letter-spacing:4px;text-shadow:0 1px 2px rgba(0,0,0,0.2);">CONFIRMACIÓN PERSONAL DE ASISTENCIA</p>
         </td>
       </tr>
-
-    const attendeeFullName = [reg.nombres, reg.apellidos]
-      .map((s) => (s ? String(s).trim() : ""))
-      .filter((s) => s.length > 0 && s.toLowerCase() !== "null" && s.toLowerCase() !== "undefined")
-      .join(" ") || "Estimado(a) Asistente";
-
-    const formattedMessage = emailMessage
-      .replace(/{nombre_completo}/gi, attendeeFullName)
-      .replace(/{nombre_asistente}/gi, attendeeFullName)
-      .replace(/{asistente}/gi, attendeeFullName)
-      .replace(/{nombres}/gi, reg.nombres || attendeeFullName)
-      .replace(/{nombre}/gi, reg.nombres || attendeeFullName)
-      .replace(/{apellidos}/gi, reg.apellidos || "")
-      .replace(/{apellido}/gi, reg.apellidos || "")
-      .replace(/{evento}/gi, eventName)
-      .replace(/{nombre_evento}/gi, eventName)
-      .replace(/{fecha}/gi, eventDate ? `${eventDate}${eventTime ? " · " + eventTime : ""}` : "")
-      .replace(/{hora}/gi, eventTime || "")
-      .replace(/{lugar}/gi, eventPlace || "")
-      .replace(/{codigo}/gi, registrationId.slice(0, 8).toUpperCase())
-      .replace(/{codigo_registro}/gi, registrationId.slice(0, 8).toUpperCase());
 
       <!-- CUERPO BLANCO -->
       <tr>
