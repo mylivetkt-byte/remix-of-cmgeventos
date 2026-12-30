@@ -346,8 +346,8 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
                 <p style="color:#1e293b;margin:0;font-size:12px;font-weight:700;font-family:monospace;">${ticketCode}</p>
               </td>
               <td width="50%" style="padding:6px 14px 14px 12px;vertical-align:top;">
-                <p style="color:#64748b;margin:0 0 2px;font-size:11px;font-style:italic;">Estado:</p>
-                <p style="color:${statusColor};margin:0;font-size:12px;font-weight:800;">● ${statusText}</p>
+                <p style="color:#64748b;margin:0 0 3px;font-size:11px;font-style:italic;">Estado:</p>
+                <span style="display:inline-block;background:#e6f6ee;color:${statusColor};padding:2px 10px;border-radius:999px;font-size:11px;font-weight:800;">● ${statusText}</span>
               </td>
             </tr>
           </table>
@@ -376,12 +376,12 @@ export async function sendInvitationEmailWithFallback(registrationId: string): P
       <!-- BOTONES -->
       <tr>
         <td align="center" style="padding:0 24px 22px;">
-          <a href="${escapeHtml(ticketUrl)}" style="display:inline-block;background:${pillTranslucentBg};border:1px solid ${borderHex};color:${deepHex};text-decoration:none;padding:12px 24px;border-radius:12px;font-size:13px;font-weight:800;margin-bottom:8px;">
+          <a href="${escapeHtml(ticketUrl)}" style="display:inline-block;background:${headerTopHex};color:#ffffff;text-decoration:none;padding:11px 28px;border-radius:10px;font-size:13px;font-weight:800;margin-bottom:8px;box-shadow:0 4px 12px rgba(15,23,42,0.18);">
             🎟️ Abrir Boleta Digital
           </a>
           <br>
-          <a href="${escapeHtml(pdfUrl)}" style="color:${deepHex};font-size:12px;font-weight:700;text-decoration:underline;">
-            📄 Descargar PDF Oficial
+          <a href="${escapeHtml(pdfUrl)}" style="color:#334155;font-size:12px;font-weight:600;font-style:italic;text-decoration:none;">
+            Descargar PDF Oficial
           </a>
           <p style="color:#94a3b8;font-size:10px;margin:12px 0 0;line-height:1.45;">
             Centro Mundial de Gloria • Doxa Eventos<br>

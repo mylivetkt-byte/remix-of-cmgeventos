@@ -271,48 +271,54 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
       : "Evento CMG";
     const placeLineText = eventPlace ? doc.splitTextToSize(`Lugar: ${eventPlace}`, innerW)[0] : "";
 
-    const imgAreaH = eventImgBytes ? 34 : 10;
-    const headerH = imgAreaH + 22 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
+    const imgAreaH = eventImgBytes ? 38 : 8;
+    const headerH = imgAreaH + 27 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
 
-    doc.setFillColor(...BANNER_TOP);
+    doc.setFillColor(...CARD_BG);
     rr(doc, TX, TY, TW, headerH, 7, "F");
-    doc.rect(TX, TY + headerH - 8, TW, 8, "F");
 
     if (eventImgBytes) {
       try {
-        doc.setGState(new (doc as any).GState({ opacity: 0.90 }));
-        doc.addImage(eventImgBytes, eventImgFmt, TX, TY, TW, imgAreaH + 8);
+        doc.addImage(eventImgBytes, eventImgFmt, TX, TY, TW, imgAreaH);
+      } catch (_) {}
+
+      const fadeSteps = 16;
+      const fadeH = 10;
+      const fadeStartY = TY + imgAreaH - fadeH;
+      for (let s = 0; s < fadeSteps; s++) {
+        const ratio = s / (fadeSteps - 1);
+        const stepColor = mixRgb(BANNER_TOP, CARD_BG, ratio);
+        const sy = fadeStartY + (fadeH * s) / fadeSteps;
+        const sh = fadeH / fadeSteps + 0.3;
+        try {
+          doc.setGState(new (doc as any).GState({ opacity: ratio * 0.95 }));
+        } catch (_) {}
+        doc.setFillColor(...stepColor);
+        doc.rect(TX + 0.2, sy, TW - 0.4, sh, "F");
+      }
+      try {
         doc.setGState(new (doc as any).GState({ opacity: 1 }));
       } catch (_) {}
     }
 
-    const fadeSteps = 24;
-    const fadeStartY = TY + (eventImgBytes ? Math.max(12, imgAreaH - 12) : 2);
-    const fadeH = TY + headerH - fadeStartY;
-    for (let s = 0; s < fadeSteps; s++) {
-      const ratio = s / (fadeSteps - 1);
-      const stepColor = mixRgb(BANNER_TOP, CARD_BG, ratio);
-      const sy = fadeStartY + (fadeH * s) / fadeSteps;
-      const sh = fadeH / fadeSteps + 0.35;
-      try {
-        doc.setGState(new (doc as any).GState({ opacity: ratio < 0.45 ? 0.25 + ratio * 1.4 : 0.90 + (ratio - 0.45) * 0.18 }));
-      } catch (_) {}
-      doc.setFillColor(...stepColor);
-      doc.rect(TX + 0.2, sy, TW - 0.4, sh, "F");
-    }
-    try {
-      doc.setGState(new (doc as any).GState({ opacity: 1 }));
-    } catch (_) {}
+    // Separador dorado sutil debajo del banner
+    let cursorY = TY + imgAreaH + 3.5;
+    doc.setDrawColor(196, 155, 75);
+    doc.setLineWidth(0.35);
+    doc.line(CX - 22, cursorY, CX - 4, cursorY);
+    doc.line(CX + 4, cursorY, CX + 22, cursorY);
+    doc.setFillColor(196, 155, 75);
+    doc.circle(CX, cursorY, 0.8, "F");
 
-    // RED • CDP, título y fecha/hora centrados
-    let cursorY = TY + imgAreaH + 2;
+    // RED • CDP, título y fecha/hora centrados debajo del separador
+    cursorY += 5;
     const redCdpText = `${redName ? `RED ${redName.toUpperCase()}` : "ENTRADA GENERAL"}${cdpName ? `  •  ${cdpName}` : ""}`;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
     doc.setTextColor(...DEEP_ACCENT);
     doc.text(doc.splitTextToSize(redCdpText, innerW)[0], CX, cursorY, { align: "center" });
 
-    cursorY += 6;
+    cursorY += 5.5;
     doc.setFont("times", "bold");
     doc.setFontSize(14);
     doc.setTextColor(138, 100, 33);
@@ -364,20 +370,25 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     doc.setLineWidth(0.35);
     rr(doc, innerX, gridY, innerW, gridH, 4, "FD");
 
+    doc.setDrawColor(...GRID_BORDER);
+    doc.setLineWidth(0.3);
+    doc.line(CX, gridY + 3.5, CX, gridY + gridH - 3.5);
+
     const col1X = innerX + 5;
-    const col2X = innerX + innerW / 2 + 2;
+    const col2X = CX + 5;
 
     const r1Y = gridY + 5;
-    doc.setFont("helvetica", "normal");
+    doc.setFont("helvetica", "italic");
     doc.setFontSize(6.6);
     doc.setTextColor(...TEXT_MUTED);
     doc.text("Titular", col1X, r1Y);
-    doc.text("RED Ministerial", col2X, r1Y);
+    doc.text("Red Ministerial", col2X, r1Y);
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
-    doc.setTextColor(...TEXT_DARK);
+    doc.setTextColor(120, 85, 26);
     doc.text(nameLines, col1X, r1Y + 4);
+    doc.setFont("helvetica", "bolditalic");
     doc.setTextColor(...DEEP_ACCENT);
     doc.text(redLines, col2X, r1Y + 4);
 
