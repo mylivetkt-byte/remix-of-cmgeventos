@@ -357,9 +357,10 @@ const AdminDashboard = () => {
     }
     const toastId = toast.loading(`Enviando invitación por correo a ${r.correo}...`);
     try {
-      if (!r.pdf_url) {
-        const res = await generateAndUploadInvitationPdf(r.id);
-        if (!res.success) throw new Error(res.error || "Error generando pase");
+      // Regenerar siempre el PDF para asegurar que adjunta la boleta actualizada con el diseño y RED vigentes
+      const res = await generateAndUploadInvitationPdf(r.id);
+      if (!res.success && !r.pdf_url) {
+        throw new Error(res.error || "Error generando pase");
       }
       await sendInvitationEmailWithFallback(r.id);
       toast.success(`Invitación enviada exitosamente a ${r.correo}`, { id: toastId });

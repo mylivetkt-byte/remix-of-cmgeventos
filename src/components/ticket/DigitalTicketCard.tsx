@@ -50,8 +50,9 @@ export function DigitalTicketCard({
     redOrden: ticket.redOrden,
     fallbackHex: ticket.eventColor || "#0D9488",
   });
-  const deepAccentHex = getDeepTintHex(accentHex, 0.22);
-  const softBgHex = getSoftTintHex(accentHex, 0.86);
+  const deepAccentHex = getDeepTintHex(accentHex, 0.28);
+  const softBgHex = getSoftTintHex(accentHex, 0.72);
+  const cardBgHex = getSoftTintHex(accentHex, 0.85);
 
   const attendeeName = formatFullName(ticket.nombres, ticket.apellidos);
   const dt = formatEventDateTime(ticket.eventFecha);
@@ -87,25 +88,26 @@ export function DigitalTicketCard({
 
   return (
     <div
-      className={`relative w-full mx-auto rounded-3xl overflow-hidden shadow-xl border bg-white text-slate-900 ${
+      className={`relative w-full mx-auto rounded-3xl overflow-hidden shadow-xl border text-slate-900 ${
         compact ? "max-w-sm" : "max-w-[395px]"
       }`}
       style={{
-        borderColor: hexToRgba(accentHex, 0.28),
-        boxShadow: `0 22px 48px -14px ${hexToRgba(accentHex, 0.22)}`,
+        backgroundColor: cardBgHex,
+        borderColor: hexToRgba(accentHex, 0.45),
+        boxShadow: `0 22px 48px -14px ${hexToRgba(accentHex, 0.30)}`,
       }}
     >
-      {/* Cabecera con banner del evento desvaneciente hacia tono translúcido de la RED */}
-      <div className="relative h-44 w-full overflow-hidden flex flex-col justify-end p-5">
+      {/* Cabecera con banner del evento visible arriba y desvaneciente hacia tono translúcido de la RED */}
+      <div className="relative h-56 w-full overflow-hidden flex flex-col justify-end p-5">
         <img
           src={bannerSrc}
           alt={ticket.eventName || "Evento"}
-          className="absolute inset-0 w-full h-full object-cover opacity-25 scale-105"
+          className="absolute inset-0 w-full h-full object-cover opacity-85"
         />
         <div
           className="absolute inset-0"
           style={{
-            background: `linear-gradient(180deg, ${hexToRgba(accentHex, 0.28)} 0%, ${hexToRgba(accentHex, 0.14)} 52%, #FFFFFF 100%)`,
+            background: `linear-gradient(180deg, ${hexToRgba(accentHex, 0.14)} 0%, ${hexToRgba(accentHex, 0.48)} 48%, ${cardBgHex} 88%, ${cardBgHex} 100%)`,
           }}
         />
 
@@ -114,8 +116,8 @@ export function DigitalTicketCard({
           <span
             className="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wide backdrop-blur-sm border"
             style={{
-              backgroundColor: hexToRgba(accentHex, 0.16),
-              borderColor: hexToRgba(accentHex, 0.35),
+              backgroundColor: hexToRgba(accentHex, 0.26),
+              borderColor: hexToRgba(accentHex, 0.55),
               color: deepAccentHex,
             }}
           >
@@ -123,7 +125,7 @@ export function DigitalTicketCard({
           </span>
 
           {ticket.cdpNombre && (
-            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-white/80 text-slate-700 border border-slate-200/90 backdrop-blur-sm">
+            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-white/85 text-slate-700 border border-slate-200/90 backdrop-blur-sm">
               {ticket.cdpNombre}
             </span>
           )}
@@ -150,8 +152,8 @@ export function DigitalTicketCard({
         <div
           className="rounded-2xl p-4 grid grid-cols-2 gap-x-4 gap-y-3 border"
           style={{
-            background: `linear-gradient(135deg, ${hexToRgba(accentHex, 0.08)} 0%, ${softBgHex} 100%)`,
-            borderColor: hexToRgba(accentHex, 0.22),
+            background: `linear-gradient(135deg, ${hexToRgba(accentHex, 0.22)} 0%, ${softBgHex} 100%)`,
+            borderColor: hexToRgba(accentHex, 0.40),
           }}
         >
           <div>
@@ -209,8 +211,8 @@ export function DigitalTicketCard({
           <div
             className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border"
             style={{
-              backgroundColor: hexToRgba(accentHex, 0.12),
-              borderColor: hexToRgba(accentHex, 0.25),
+              backgroundColor: hexToRgba(accentHex, 0.22),
+              borderColor: hexToRgba(accentHex, 0.45),
               color: deepAccentHex,
             }}
           >
@@ -250,8 +252,8 @@ export function DigitalTicketCard({
                 showShareLinkButton ? "" : "col-span-2"
               }`}
               style={{
-                backgroundColor: hexToRgba(accentHex, 0.15),
-                borderColor: hexToRgba(accentHex, 0.35),
+                backgroundColor: hexToRgba(accentHex, 0.26),
+                borderColor: hexToRgba(accentHex, 0.50),
                 color: deepAccentHex,
               }}
             >
@@ -270,8 +272,8 @@ export function DigitalTicketCard({
                 showShareLinkButton ? "" : "col-span-2"
               }`}
               style={{
-                backgroundColor: hexToRgba(accentHex, 0.15),
-                borderColor: hexToRgba(accentHex, 0.35),
+                backgroundColor: hexToRgba(accentHex, 0.26),
+                borderColor: hexToRgba(accentHex, 0.50),
                 color: deepAccentHex,
               }}
             >

@@ -154,20 +154,21 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
       });
     }
 
-    // Paleta translúcida / desvaneciente clara basada en el color de la RED
+    // Paleta translúcida / desvaneciente clara con presencia marcada de la RED
     const WHITE: RGB = [255, 255, 255];
     const BLACK: RGB = [15, 23, 42];
     const ACCENT = hexToRgb(primaryHex, [13, 148, 136]);
-    const DEEP_ACCENT = mixRgb(ACCENT, BLACK, 0.25);
-    const PAGE_BG = mixRgb(ACCENT, WHITE, 0.94);
-    const CARD_BORDER = mixRgb(ACCENT, WHITE, 0.68);
-    const BANNER_TOP = mixRgb(ACCENT, WHITE, 0.74);
-    const PILL_BG = mixRgb(ACCENT, WHITE, 0.84);
-    const PILL_BORDER = mixRgb(ACCENT, WHITE, 0.56);
-    const GRID_BG = mixRgb(ACCENT, WHITE, 0.94);
-    const GRID_BORDER = mixRgb(ACCENT, WHITE, 0.76);
-    const QR_PILL_BG = mixRgb(ACCENT, WHITE, 0.89);
-    const QR_PILL_BORDER = mixRgb(ACCENT, WHITE, 0.66);
+    const DEEP_ACCENT = mixRgb(ACCENT, BLACK, 0.28);
+    const PAGE_BG = mixRgb(ACCENT, WHITE, 0.88);
+    const CARD_BG = mixRgb(ACCENT, WHITE, 0.84);
+    const CARD_BORDER = mixRgb(ACCENT, WHITE, 0.38);
+    const BANNER_TOP = mixRgb(ACCENT, WHITE, 0.45);
+    const PILL_BG = mixRgb(ACCENT, WHITE, 0.62);
+    const PILL_BORDER = mixRgb(ACCENT, WHITE, 0.35);
+    const GRID_BG = mixRgb(ACCENT, WHITE, 0.72);
+    const GRID_BORDER = mixRgb(ACCENT, WHITE, 0.45);
+    const QR_PILL_BG = mixRgb(ACCENT, WHITE, 0.74);
+    const QR_PILL_BORDER = mixRgb(ACCENT, WHITE, 0.45);
     const TEXT_DARK: RGB = [15, 23, 42];
     const TEXT_MUTED: RGB = [100, 116, 139];
     const TEXT_BODY: RGB = [51, 65, 85];
@@ -179,23 +180,28 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
       color: { dark: "#0F172A", light: "#FFFFFF" },
     });
 
-    // 4. Descargar imagen del evento si existe
+    // 4. Descargar imagen del evento si existe (soporta URL https o data:image/...)
     let eventImgDataUrl: string | null = null;
-    let eventImgFormat: "PNG" | "JPEG" = "PNG";
+    let eventImgFormat: "PNG" | "JPEG" = "JPEG";
     if (eventImage) {
-      try {
-        const imgRes = await fetch(eventImage);
-        if (imgRes.ok) {
-          const blob = await imgRes.blob();
-          const reader = new FileReader();
-          eventImgDataUrl = await new Promise((resolve) => {
-            reader.onloadend = () => resolve(reader.result as string);
-            reader.readAsDataURL(blob);
-          });
-          const ct = imgRes.headers.get("content-type") || "image/png";
-          eventImgFormat = ct.includes("png") ? "PNG" : "JPEG";
-        }
-      } catch (_) {}
+      if (eventImage.startsWith("data:image/")) {
+        eventImgDataUrl = eventImage;
+        eventImgFormat = eventImage.includes("image/png") ? "PNG" : "JPEG";
+      } else {
+        try {
+          const imgRes = await fetch(eventImage);
+          if (imgRes.ok) {
+            const blob = await imgRes.blob();
+            const reader = new FileReader();
+            eventImgDataUrl = await new Promise((resolve) => {
+              reader.onloadend = () => resolve(reader.result as string);
+              reader.readAsDataURL(blob);
+            });
+            const ct = imgRes.headers.get("content-type") || "image/jpeg";
+            eventImgFormat = ct.includes("png") ? "PNG" : "JPEG";
+          }
+        } catch (_) {}
+      }
     }
 
     // 5. Construir PDF en tamaño A5 con diseño tipo Boleta Digital (fondo claro + tonos translúcidos de la RED)
@@ -208,12 +214,12 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
     doc.setFillColor(...PAGE_BG);
     doc.rect(0, 0, W, H, "F");
 
-    // Tarjeta principal
+    // Tarjeta principal con tinte translúcido de la RED
     const TX = 14, TY = 10, TW = W - 28, TH = H - 20; // 120 x 190
-    doc.setFillColor(...WHITE);
+    doc.setFillColor(...CARD_BG);
     roundedRect(doc, TX, TY, TW, TH, 7, "F");
 
-    // ── CABECERA CON DEGRADADO DESVANECIENTE Y BANNER SUAVE ─────────
+    // ── CABECERA CON IMAGEN VISIBLE ARRIBA + DEGRADADO DESVANECIENTE ──
     const PAD = 8;
     const innerX = TX + PAD;
     const innerW = TW - PAD * 2;
@@ -226,43 +232,44 @@ export async function generateAndUploadInvitationPdf(registrationId: string): Pr
       : "Evento CMG";
     const placeLineText = eventPlace ? doc.splitTextToSize(`Lugar: ${eventPlace}`, innerW)[0] : "";
 
-    const headerH = 38 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
+    const imgAreaH = eventImgDataUrl ? 34 : 10;
+    const headerH = imgAreaH + 22 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
 
-    // Fondo superior degradado desvaneciente (de BANNER_TOP a WHITE)
+    // Fondo superior tintado suave con el color de la RED
     doc.setFillColor(...BANNER_TOP);
     roundedRect(doc, TX, TY, TW, headerH, 7, "F");
     doc.rect(TX, TY + headerH - 8, TW, 8, "F");
 
-    // Imagen del evento suave con baja opacidad dentro de la cabecera
+    // Imagen del evento nítida en la parte superior de la boleta
     if (eventImgDataUrl) {
       try {
-        doc.setGState(new (doc as any).GState({ opacity: 0.20 }));
-        doc.addImage(eventImgDataUrl, eventImgFormat, TX + 2, TY + 2, TW - 4, Math.min(34, headerH - 6));
+        doc.setGState(new (doc as any).GState({ opacity: 0.90 }));
+        doc.addImage(eventImgDataUrl, eventImgFormat, TX, TY, TW, imgAreaH + 8);
         doc.setGState(new (doc as any).GState({ opacity: 1 }));
       } catch (_) {}
     }
 
-    // Desvanecimiento suave hacia blanco en la parte inferior de la cabecera
-    const fadeSteps = 22;
-    const fadeStartY = TY + 8;
-    const fadeH = headerH - 8;
+    // Degradado desvaneciente solo en la parte inferior del banner hacia el color de tarjeta (mantiene la foto arriba visible)
+    const fadeSteps = 24;
+    const fadeStartY = TY + (eventImgDataUrl ? Math.max(12, imgAreaH - 12) : 2);
+    const fadeH = TY + headerH - fadeStartY;
     for (let s = 0; s < fadeSteps; s++) {
       const ratio = s / (fadeSteps - 1);
-      const stepColor = mixRgb(BANNER_TOP, WHITE, ratio);
+      const stepColor = mixRgb(BANNER_TOP, CARD_BG, ratio);
       const sy = fadeStartY + (fadeH * s) / fadeSteps;
       const sh = fadeH / fadeSteps + 0.35;
       try {
-        doc.setGState(new (doc as any).GState({ opacity: 0.45 + ratio * 0.55 }));
+        doc.setGState(new (doc as any).GState({ opacity: ratio < 0.45 ? 0.25 + ratio * 1.4 : 0.90 + (ratio - 0.45) * 0.18 }));
       } catch (_) {}
       doc.setFillColor(...stepColor);
-      doc.rect(TX + 0.4, sy, TW - 0.8, sh, "F");
+      doc.rect(TX + 0.2, sy, TW - 0.4, sh, "F");
     }
     try {
       doc.setGState(new (doc as any).GState({ opacity: 1 }));
     } catch (_) {}
 
     // Dos badges translúcidos estilo Boleta (RED + CDP/Pase)
-    let cursorY = TY + 16;
+    let cursorY = TY + imgAreaH - 2;
     const pill1Text = redName ? `RED ${redName.toUpperCase()}` : "ENTRADA GENERAL";
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);

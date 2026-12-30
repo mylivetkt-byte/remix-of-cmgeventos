@@ -207,16 +207,17 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     const WHITE: RGB = [255, 255, 255];
     const BLACK: RGB = [15, 23, 42];
     const ACCENT = hexToRgb(primaryHex, [13, 148, 136]);
-    const DEEP_ACCENT = mixRgb(ACCENT, BLACK, 0.25);
-    const PAGE_BG = mixRgb(ACCENT, WHITE, 0.94);
-    const CARD_BORDER = mixRgb(ACCENT, WHITE, 0.68);
-    const BANNER_TOP = mixRgb(ACCENT, WHITE, 0.74);
-    const PILL_BG = mixRgb(ACCENT, WHITE, 0.84);
-    const PILL_BORDER = mixRgb(ACCENT, WHITE, 0.56);
-    const GRID_BG = mixRgb(ACCENT, WHITE, 0.94);
-    const GRID_BORDER = mixRgb(ACCENT, WHITE, 0.76);
-    const QR_PILL_BG = mixRgb(ACCENT, WHITE, 0.89);
-    const QR_PILL_BORDER = mixRgb(ACCENT, WHITE, 0.66);
+    const DEEP_ACCENT = mixRgb(ACCENT, BLACK, 0.28);
+    const PAGE_BG = mixRgb(ACCENT, WHITE, 0.88);
+    const CARD_BG = mixRgb(ACCENT, WHITE, 0.84);
+    const CARD_BORDER = mixRgb(ACCENT, WHITE, 0.38);
+    const BANNER_TOP = mixRgb(ACCENT, WHITE, 0.45);
+    const PILL_BG = mixRgb(ACCENT, WHITE, 0.62);
+    const PILL_BORDER = mixRgb(ACCENT, WHITE, 0.35);
+    const GRID_BG = mixRgb(ACCENT, WHITE, 0.72);
+    const GRID_BORDER = mixRgb(ACCENT, WHITE, 0.45);
+    const QR_PILL_BG = mixRgb(ACCENT, WHITE, 0.74);
+    const QR_PILL_BORDER = mixRgb(ACCENT, WHITE, 0.45);
     const TEXT_DARK: RGB = [15, 23, 42];
     const TEXT_MUTED: RGB = [100, 116, 139];
     const TEXT_BODY: RGB = [51, 65, 85];
@@ -254,7 +255,7 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
     doc.rect(0, 0, W, H, "F");
 
     const TX = 14, TY = 10, TW = W - 28, TH = H - 20; // 120 x 190
-    doc.setFillColor(...WHITE);
+    doc.setFillColor(...CARD_BG);
     rr(doc, TX, TY, TW, TH, 7, "F");
 
     // ── CABECERA CON DEGRADADO DESVANECIENTE Y BANNER SUAVE ─────────
@@ -270,7 +271,8 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
       : "Evento CMG";
     const placeLineText = eventPlace ? doc.splitTextToSize(`Lugar: ${eventPlace}`, innerW)[0] : "";
 
-    const headerH = 38 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
+    const imgAreaH = eventImgBytes ? 34 : 10;
+    const headerH = imgAreaH + 22 + titleLines.length * 5.2 + (placeLineText ? 4.5 : 0);
 
     doc.setFillColor(...BANNER_TOP);
     rr(doc, TX, TY, TW, headerH, 7, "F");
@@ -278,32 +280,32 @@ function formatEventDate(fechaStr?: string | null): { dateStr: string; timeStr: 
 
     if (eventImgBytes) {
       try {
-        doc.setGState(new (doc as any).GState({ opacity: 0.20 }));
-        doc.addImage(eventImgBytes, eventImgFmt, TX + 2, TY + 2, TW - 4, Math.min(34, headerH - 6));
+        doc.setGState(new (doc as any).GState({ opacity: 0.90 }));
+        doc.addImage(eventImgBytes, eventImgFmt, TX, TY, TW, imgAreaH + 8);
         doc.setGState(new (doc as any).GState({ opacity: 1 }));
       } catch (_) {}
     }
 
-    const fadeSteps = 22;
-    const fadeStartY = TY + 8;
-    const fadeH = headerH - 8;
+    const fadeSteps = 24;
+    const fadeStartY = TY + (eventImgBytes ? Math.max(12, imgAreaH - 12) : 2);
+    const fadeH = TY + headerH - fadeStartY;
     for (let s = 0; s < fadeSteps; s++) {
       const ratio = s / (fadeSteps - 1);
-      const stepColor = mixRgb(BANNER_TOP, WHITE, ratio);
+      const stepColor = mixRgb(BANNER_TOP, CARD_BG, ratio);
       const sy = fadeStartY + (fadeH * s) / fadeSteps;
       const sh = fadeH / fadeSteps + 0.35;
       try {
-        doc.setGState(new (doc as any).GState({ opacity: 0.45 + ratio * 0.55 }));
+        doc.setGState(new (doc as any).GState({ opacity: ratio < 0.45 ? 0.25 + ratio * 1.4 : 0.90 + (ratio - 0.45) * 0.18 }));
       } catch (_) {}
       doc.setFillColor(...stepColor);
-      doc.rect(TX + 0.4, sy, TW - 0.8, sh, "F");
+      doc.rect(TX + 0.2, sy, TW - 0.4, sh, "F");
     }
     try {
       doc.setGState(new (doc as any).GState({ opacity: 1 }));
     } catch (_) {}
 
     // Dos badges translúcidos estilo Boleta
-    let cursorY = TY + 16;
+    let cursorY = TY + imgAreaH - 2;
     const pill1Text = redName ? `RED ${redName.toUpperCase()}` : "ENTRADA GENERAL";
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
